@@ -17,6 +17,11 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import {
   getCurrentProfile,
   getDoctorSlots,
+  getDoctorShifts,
+  saveDoctorShifts,
+  getDoctorLeaves,
+  addDoctorLeave,
+  removeDoctorLeave,
   publishDoctorSlotsSchedule,
   publishDoctorSlot,
   deleteDoctorSlot,
@@ -58,11 +63,12 @@ const DEFAULT_WEEKLY_RULES: WeeklyRule[] = [
 ];
 
 const DURATION_OPTIONS = [
+  { label: '10 minutes', value: 10 },
+  { label: '15 minutes', value: 15 },
+  { label: '20 minutes', value: 20 },
   { label: '30 minutes', value: 30 },
   { label: '45 minutes', value: 45 },
   { label: '1 hour', value: 60 },
-  { label: '1.5 hours', value: 90 },
-  { label: '2 hours', value: 120 },
 ];
 
 const COMMON_START_TIMES = ['08:00', '09:00', '10:00', '11:00', '13:00', '14:00'];
@@ -78,8 +84,28 @@ export default function AddAvailability() {
   const [deletingId, setDeletingId] = useState<string | number | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
-  // Mode Selection: "generator" (Weekly recurring range matching web version) or "single" (quick single slot)
-  const [mode, setMode] = useState<'generator' | 'single'>('generator');
+  // Mode Selection: "standing" (Auto-rolling shifts & leaves), "generator" (Weekly recurring range), or "single" (quick single slot)
+  const [mode, setMode] = useState<'standing' | 'generator' | 'single'>('standing');
+
+  // Standing OPD Split-Shifts & Leaves State
+  const [standingShifts, setStandingShifts] = useState<Array<{
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+    slotDurationMinutes: number;
+    mode: 'slot' | 'token';
+    maxTokens: number;
+    sessionLabel: string;
+    locationName: string;
+  }>>([
+    { dayOfWeek: 1, startTime: '09:30', endTime: '13:00', slotDurationMinutes: 15, mode: 'token', maxTokens: 20, sessionLabel: 'Morning OPD', locationName: '' },
+    { dayOfWeek: 3, startTime: '09:30', endTime: '13:00', slotDurationMinutes: 15, mode: 'token', maxTokens: 20, sessionLabel: 'Morning OPD', locationName: '' },
+    { dayOfWeek: 5, startTime: '09:30', endTime: '13:00', slotDurationMinutes: 15, mode: 'token', maxTokens: 20, sessionLabel: 'Morning OPD', locationName: '' },
+  ]);
+  const [leaves, setLeaves] = useState<Array<{ id?: number; leaveDate: string; reason?: string }>>([]);
+  const [leaveDateInput, setLeaveDateInput] = useState(() => toDateString(new Date()));
+  const [leaveReason, setLeaveReason] = useState('Personal / Ward Duty');
+  const [savingStanding, setSavingStanding] = useState(false);
 
   // Generator State (matches mediraksha2.0 exactly)
   const todayStr = useMemo(() => toDateString(new Date()), []);
@@ -245,6 +271,66 @@ export default function AddAvailability() {
   useEffect(() => {
     fetchSlots();
   }, [statusFilter, fromDate, toDate]);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [savedShifts, savedLeaves] = await Promise.all([
+          getDoctorShifts().catch(() => []),
+          getDoctorLeaves().catch(() => []),
+        ]);
+        if (Array.isArray(savedShifts) && savedShifts.length > 0) {
+          setStandingShifts(savedShifts.map((s: any) => ({
+            dayOfWeek: Number(s.dayOfWeek),
+            startTime: s.startTime || '09:30',
+            endTime: s.endTime || '13:00',
+            slotDurationMinutes: Number(s.slotDurationMinutes || 15),
+            mode: s.mode === 'token' ? 'token' : 'slot',
+            maxTokens: Number(s.maxTokens || 20),
+            sessionLabel: s.sessionLabel || 'Morning OPD',
+            locationName: s.locationName || '',
+          })));
+        }
+        if (Array.isArray(savedLeaves)) setLeaves(savedLeaves);
+      } catch { /* ignore */ }
+    })();
+  }, []);
+
+  const handleSaveStandingSchedule = async () => {
+    setSavingStanding(true);
+    try {
+      const res = await saveDoctorShifts({ shifts: standingShifts, rollingDaysAhead: 14 });
+      Alert.alert('Standing Schedule Saved', res?.message || 'Rolling 14-day OPD slots updated.');
+      await fetchSlots();
+    } catch (error: any) {
+      Alert.alert('Save Failed', error?.response?.data?.message || 'Could not save standing shifts.');
+    } finally {
+      setSavingStanding(false);
+    }
+  };
+
+  const handleAddLeave = async () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(leaveDateInput.trim())) {
+      Alert.alert('Invalid Date', 'Use YYYY-MM-DD format (e.g. 2026-12-02).');
+      return;
+    }
+    try {
+      const res = await addDoctorLeave(leaveDateInput.trim(), leaveReason.trim());
+      setLeaves(prev => [...prev.filter(l => l.leaveDate !== leaveDateInput.trim()), { leaveDate: leaveDateInput.trim(), reason: leaveReason.trim() }]);
+      Alert.alert('Leave Marked', res?.message || 'Date blocked and unbooked slots cleared.');
+      await fetchSlots();
+    } catch (error: any) {
+      Alert.alert('Error', error?.response?.data?.message || 'Could not mark leave.');
+    }
+  };
+
+  const handleRemoveLeave = async (leaveDate: string) => {
+    try {
+      await removeDoctorLeave(leaveDate);
+      setLeaves(prev => prev.filter(l => l.leaveDate !== leaveDate));
+      await fetchSlots();
+    } catch { /* ignore */ }
+  };
 
   const fetchSlots = async () => {
     try {
@@ -503,16 +589,22 @@ export default function AddAvailability() {
         {/* MODE TOGGLE TABS */}
         <View style={styles.modeTabs}>
           <TouchableOpacity
+            style={[styles.modeTab, mode === 'standing' && styles.modeTabActive]}
+            onPress={() => setMode('standing')}
+          >
+            <Ionicons name="repeat" size={14} color={mode === 'standing' ? '#FFFFFF' : '#64748B'} />
+            <Text style={[styles.modeTabText, mode === 'standing' && styles.modeTabTextActive]}>
+              Standing OPD
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
             style={[styles.modeTab, mode === 'generator' && styles.modeTabActive]}
             onPress={() => setMode('generator')}
           >
-            <Ionicons
-              name="calendar"
-              size={15}
-              color={mode === 'generator' ? '#FFFFFF' : '#64748B'}
-            />
+            <Ionicons name="calendar" size={14} color={mode === 'generator' ? '#FFFFFF' : '#64748B'} />
             <Text style={[styles.modeTabText, mode === 'generator' && styles.modeTabTextActive]}>
-              Weekly Schedule Generator
+              Weekly Range
             </Text>
           </TouchableOpacity>
 
@@ -520,16 +612,126 @@ export default function AddAvailability() {
             style={[styles.modeTab, mode === 'single' && styles.modeTabActive]}
             onPress={() => setMode('single')}
           >
-            <Ionicons
-              name="time"
-              size={15}
-              color={mode === 'single' ? '#FFFFFF' : '#64748B'}
-            />
+            <Ionicons name="time" size={14} color={mode === 'single' ? '#FFFFFF' : '#64748B'} />
             <Text style={[styles.modeTabText, mode === 'single' && styles.modeTabTextActive]}>
-              Quick Single Slot
+              Single Slot
             </Text>
           </TouchableOpacity>
         </View>
+
+        {mode === 'standing' ? (
+          <View style={styles.card}>
+            <View style={styles.cardHeader}>
+              <View style={styles.iconCircle}>
+                <Ionicons name="repeat" size={18} color="#4F46E5" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>Standing OPD Shifts (Auto-Rolling 14 Days)</Text>
+                <Text style={styles.cardSubtitle}>Set split hospital/clinic shifts once; only mark leave days when off.</Text>
+              </View>
+            </View>
+
+            {standingShifts.map((shift, idx) => (
+              <View key={idx} style={styles.standingShiftCard}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <Text style={styles.standingShiftHeader}>
+                    {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][shift.dayOfWeek]} • {shift.sessionLabel || 'OPD'}
+                  </Text>
+                  <TouchableOpacity onPress={() => setStandingShifts(prev => prev.filter((_, i) => i !== idx))}>
+                    <Ionicons name="trash-outline" size={16} color="#DC2626" />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+                  {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((dLabel, dow) => (
+                    <TouchableOpacity
+                      key={dLabel}
+                      style={[styles.dayMiniBtn, shift.dayOfWeek === dow && styles.dayMiniBtnActive]}
+                      onPress={() => setStandingShifts(prev => prev.map((s, i) => i === idx ? { ...s, dayOfWeek: dow } : s))}
+                    >
+                      <Text style={[styles.dayMiniText, shift.dayOfWeek === dow && { color: '#fff' }]}>{dLabel}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                  <TextInput
+                    style={[styles.standingInput, { flex: 1 }]}
+                    value={shift.startTime}
+                    onChangeText={v => setStandingShifts(prev => prev.map((s, i) => i === idx ? { ...s, startTime: v } : s))}
+                    placeholder="09:30"
+                  />
+                  <TextInput
+                    style={[styles.standingInput, { flex: 1 }]}
+                    value={shift.endTime}
+                    onChangeText={v => setStandingShifts(prev => prev.map((s, i) => i === idx ? { ...s, endTime: v } : s))}
+                    placeholder="13:00"
+                  />
+                  <TouchableOpacity
+                    style={[styles.modePillMini, shift.mode === 'token' && styles.modePillMiniActive]}
+                    onPress={() => setStandingShifts(prev => prev.map((s, i) => i === idx ? { ...s, mode: s.mode === 'token' ? 'slot' : 'token' } : s))}
+                  >
+                    <Text style={[styles.modePillMiniText, shift.mode === 'token' && { color: '#fff' }]}>
+                      {shift.mode === 'token' ? `Tokens (${shift.maxTokens})` : `${shift.slotDurationMinutes}m Slots`}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.standingInput, { flex: 1 }]}
+                    value={shift.sessionLabel}
+                    onChangeText={v => setStandingShifts(prev => prev.map((s, i) => i === idx ? { ...s, sessionLabel: v } : s))}
+                    placeholder="Session (e.g. Morning OPD)"
+                  />
+                  <TextInput
+                    style={[styles.standingInput, { flex: 1 }]}
+                    value={shift.locationName}
+                    onChangeText={v => setStandingShifts(prev => prev.map((s, i) => i === idx ? { ...s, locationName: v } : s))}
+                    placeholder="Hospital / Clinic name"
+                  />
+                </View>
+              </View>
+            ))}
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+              <TouchableOpacity
+                style={styles.addShiftBtn}
+                onPress={() => setStandingShifts(prev => [...prev, { dayOfWeek: 2, startTime: '17:00', endTime: '20:00', slotDurationMinutes: 15, mode: 'slot', maxTokens: 20, sessionLabel: 'Evening Clinic', locationName: '' }])}
+              >
+                <Ionicons name="add" size={16} color="#1A237E" />
+                <Text style={styles.addShiftBtnText}>Add Shift</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.saveStandingBtn, savingStanding && { opacity: 0.7 }]}
+                onPress={handleSaveStandingSchedule}
+                disabled={savingStanding}
+              >
+                {savingStanding ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.saveStandingBtnText}>Save & Sync 14 Days</Text>}
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.leaveBox}>
+              <Text style={styles.fieldLabel}>Mark Leave / Day Off</Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TextInput style={[styles.standingInput, { flex: 1 }]} value={leaveDateInput} onChangeText={setLeaveDateInput} placeholder="YYYY-MM-DD" />
+                <TextInput style={[styles.standingInput, { flex: 1.3 }]} value={leaveReason} onChangeText={setLeaveReason} placeholder="Reason" />
+                <TouchableOpacity style={styles.leaveBtn} onPress={handleAddLeave}>
+                  <Text style={styles.leaveBtnText}>Block</Text>
+                </TouchableOpacity>
+              </View>
+              {leaves.length > 0 && (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                  {leaves.map(l => (
+                    <TouchableOpacity key={l.leaveDate} style={styles.leaveChip} onPress={() => handleRemoveLeave(l.leaveDate)}>
+                      <Text style={styles.leaveChipText}>{l.leaveDate} ✕</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+            </View>
+          </View>
+        ) : null}
 
         {/* ── GENERATOR CARD (EXACT WEB LOGIC) ── */}
         {mode === 'generator' ? (
@@ -1145,8 +1347,26 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   modeTabActive: { backgroundColor: '#1A237E' },
-  modeTabText: { fontSize: 12, fontWeight: '700', color: '#64748B' },
+  modeTabText: { fontSize: 11, fontWeight: '700', color: '#64748B' },
   modeTabTextActive: { color: '#FFFFFF' },
+  standingShiftCard: { backgroundColor: '#F8FAFC', borderRadius: 12, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: '#E2E8F0' },
+  standingShiftHeader: { fontSize: 13, fontWeight: '900', color: '#1A237E' },
+  dayMiniBtn: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: '#E2E8F0' },
+  dayMiniBtnActive: { backgroundColor: '#1A237E' },
+  dayMiniText: { fontSize: 11, fontWeight: '800', color: '#475569' },
+  standingInput: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, fontSize: 12, color: '#0F172A', fontWeight: '700' },
+  modePillMini: { backgroundColor: '#EEF2FF', borderRadius: 8, paddingHorizontal: 10, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: '#C7D2FE' },
+  modePillMiniActive: { backgroundColor: '#047857', borderColor: '#047857' },
+  modePillMiniText: { fontSize: 11, fontWeight: '900', color: '#1A237E' },
+  addShiftBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: '#EEF2FF', paddingVertical: 11, borderRadius: 10 },
+  addShiftBtnText: { color: '#1A237E', fontSize: 12, fontWeight: '900' },
+  saveStandingBtn: { flex: 1.8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#16A34A', paddingVertical: 11, borderRadius: 10 },
+  saveStandingBtnText: { color: '#fff', fontSize: 12, fontWeight: '900' },
+  leaveBox: { marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: '#E2E8F0' },
+  leaveBtn: { backgroundColor: '#DC2626', borderRadius: 8, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center' },
+  leaveBtnText: { color: '#fff', fontSize: 12, fontWeight: '900' },
+  leaveChip: { backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5 },
+  leaveChipText: { color: '#DC2626', fontSize: 11, fontWeight: '800' },
 
   card: {
     backgroundColor: '#FFFFFF',

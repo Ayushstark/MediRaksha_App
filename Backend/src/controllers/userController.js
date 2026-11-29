@@ -143,3 +143,25 @@ export const deleteUserAccount = async (req, res) => {
     return res.status(500).json({ success: false, message: 'Server error deleting account.' });
   }
 };
+
+/**
+ * @route   POST /api/user/push-token
+ * @desc    Save patient Expo Push Notification token for live OPD queue alerts
+ */
+export const savePushToken = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { expoPushToken } = req.body;
+    if (!expoPushToken || typeof expoPushToken !== 'string') {
+      return res.status(400).json({ success: false, message: 'expoPushToken is required.' });
+    }
+    await pool.query(
+      `UPDATE "User" SET "expoPushToken" = $1, "updated_at" = NOW() WHERE id = $2`,
+      [expoPushToken.trim(), userId]
+    );
+    return res.status(200).json({ success: true, message: 'Push token saved.' });
+  } catch (error) {
+    console.error('Error saving push token:', error);
+    return res.status(500).json({ success: false, message: 'Server error saving push token.' });
+  }
+};

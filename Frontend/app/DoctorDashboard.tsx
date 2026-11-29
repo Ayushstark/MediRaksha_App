@@ -17,7 +17,14 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import API from '../apiClient';
 import * as SecureStore from 'expo-secure-store';
-import { getCurrentProfile, getDoctorAppointments, getDoctorPatients } from '../services/medirakshaApi';
+import {
+  callNextPatient,
+  getCurrentProfile,
+  getDoctorAppointments,
+  getDoctorLiveQueue,
+  getDoctorPatients,
+  updateDoctorOpdStatus,
+} from '../services/medirakshaApi';
 import { scheduleAppointmentReminders } from '../services/appointmentReminders';
 import { colors, gradients, radius, shadows, spacing } from '../constants/theme';
 
@@ -66,18 +73,22 @@ export default function DoctorDashboard() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [connectionNotice, setConnectionNotice] = useState('');
+  const [liveQueue, setLiveQueue] = useState<any>(null);
+  const [opdActionBusy, setOpdActionBusy] = useState(false);
 
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
-      const [profileRes, appRes, patientRes, reviewRes] = await Promise.all([
+      const [profileRes, appRes, patientRes, reviewRes, queueRes] = await Promise.all([
         getCurrentProfile('Doctor'),
         getDoctorAppointments().catch(() => []),
         getDoctorPatients().catch(() => []),
         API.get('/doctor/reviews').catch(() => ({ data: { averageRating: 0, count: 0, reviews: [] } })),
+        getDoctorLiveQueue().catch(() => null),
       ]);
 
       setProfile(profileRes);
+      setLiveQueue(queueRes);
       const appList = Array.isArray(appRes) ? appRes : [];
       setAppointments(appList);
 
@@ -178,6 +189,41 @@ export default function DoctorDashboard() {
     );
   };
 
+  const handleOpdStatusToggle = async (status: 'normal' | 'paused' | 'delayed', delayMinutes?: number, note?: string) => {
+    setOpdActionBusy(true);
+    try {
+      const updated = await updateDoctorOpdStatus({ status, delayMinutes, note });
+      if (updated) setLiveQueue(updated);
+      Alert.alert(
+        status === 'paused' ? 'OPD Paused' : status === 'delayed' ? 'Delay Broadcasted' : 'OPD Resumed',
+        status === 'paused'
+          ? 'Waiting patients have been notified that you stepped out for a ward round.'
+          : status === 'delayed'
+          ? `Waiting patients notified of +${delayMinutes ?? 15} min delay.`
+          : 'OPD resumed. Waiting patients have been notified.'
+      );
+    } catch (error: any) {
+      Alert.alert('OPD Status Unavailable', error?.response?.data?.message || 'Could not update OPD status.');
+    } finally {
+      setOpdActionBusy(false);
+    }
+  };
+
+  const handleCallNext = async (action: 'complete' | 'skip') => {
+    const activeItem = liveQueue?.queue?.find((q: any) => q.status === 'in_progress') || todayAppointments[0];
+    const activeId = activeItem?.id || activeItem?._id;
+    setOpdActionBusy(true);
+    try {
+      const updated = await callNextPatient({ currentAppointmentId: activeId, action });
+      if (updated) setLiveQueue(updated);
+      await fetchData();
+    } catch (error: any) {
+      Alert.alert('Queue Update Failed', error?.response?.data?.message || 'Could not advance queue.');
+    } finally {
+      setOpdActionBusy(false);
+    }
+  };
+
   const drawerItems: DrawerItem[] = [
     {
       label: 'Doctor Profile',
@@ -245,7 +291,7 @@ export default function DoctorDashboard() {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#1A237E" />
+      <StatusBar barStyle="light-content" />
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
@@ -345,6 +391,88 @@ export default function DoctorDashboard() {
                   </View>
                 ) : null}
               </View>
+            </View>
+          </View>
+
+          {/* LIVE OPD QUEUE & WARD-ROUND CONTROLS */}
+          <View style={styles.opdCard}>
+            <View style={styles.opdHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.opdTitle}>Live OPD Queue</Text>
+                <Text style={styles.opdSub}>
+                  {liveQueue
+                    ? `Serving Token #${liveQueue.currentToken || 0} • ${liveQueue.waitingCount || 0} waiting`
+                    : `${todayAppointments.length} patient${todayAppointments.length !== 1 ? 's' : ''} in today's queue`}
+                </Text>
+              </View>
+              <View style={[
+                styles.opdStatusPill,
+                liveQueue?.opdStatus === 'paused' && styles.opdStatusPaused,
+                liveQueue?.opdStatus === 'delayed' && styles.opdStatusDelayed,
+              ]}>
+                <Text style={[
+                  styles.opdStatusText,
+                  liveQueue?.opdStatus === 'paused' && { color: '#DC2626' },
+                  liveQueue?.opdStatus === 'delayed' && { color: '#B45309' },
+                ]}>
+                  {liveQueue?.opdStatus === 'paused'
+                    ? 'Paused (Ward Round)'
+                    : liveQueue?.opdStatus === 'delayed'
+                    ? `+${liveQueue.opdDelayMinutes || 0}m Delay`
+                    : 'On Schedule'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.opdActionRow}>
+              <TouchableOpacity
+                style={[styles.opdPrimaryBtn, opdActionBusy && { opacity: 0.6 }]}
+                onPress={() => handleCallNext('complete')}
+                disabled={opdActionBusy}
+              >
+                <Ionicons name="checkmark-done" size={16} color="#fff" />
+                <Text style={styles.opdPrimaryBtnText}>Done • Call Next</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.opdSecondaryBtn, opdActionBusy && { opacity: 0.6 }]}
+                onPress={() => handleCallNext('skip')}
+                disabled={opdActionBusy}
+              >
+                <Ionicons name="play-skip-forward-outline" size={15} color="#1A237E" />
+                <Text style={styles.opdSecondaryBtnText}>Skip</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.opdPauseRow}>
+              {liveQueue?.opdStatus === 'paused' ? (
+                <TouchableOpacity
+                  style={styles.opdResumeBtn}
+                  onPress={() => handleOpdStatusToggle('normal')}
+                  disabled={opdActionBusy}
+                >
+                  <Ionicons name="play-circle" size={16} color="#fff" />
+                  <Text style={styles.opdResumeBtnText}>Resume OPD Now</Text>
+                </TouchableOpacity>
+              ) : (
+                <>
+                  <TouchableOpacity
+                    style={styles.opdPauseBtn}
+                    onPress={() => handleOpdStatusToggle('paused', 30, 'Urgent ward round')}
+                    disabled={opdActionBusy}
+                  >
+                    <Ionicons name="pause-circle-outline" size={15} color="#DC2626" />
+                    <Text style={styles.opdPauseBtnText}>Pause (Ward Round)</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.opdDelayBtn}
+                    onPress={() => handleOpdStatusToggle('delayed', (liveQueue?.opdDelayMinutes || 0) + 15, 'Running slightly behind')}
+                    disabled={opdActionBusy}
+                  >
+                    <Ionicons name="time-outline" size={15} color="#B45309" />
+                    <Text style={styles.opdDelayBtnText}>+15m Delay</Text>
+                  </TouchableOpacity>
+                </>
+              )}
             </View>
           </View>
 
@@ -1381,4 +1509,32 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '900',
   },
+  opdCard: {
+    backgroundColor: '#fff',
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    marginTop: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.card,
+  },
+  opdHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  opdTitle: { fontSize: 16, fontWeight: '900', color: colors.text },
+  opdSub: { fontSize: 12, color: colors.textMuted, fontWeight: '700', marginTop: 2 },
+  opdStatusPill: { backgroundColor: '#ECFDF5', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  opdStatusPaused: { backgroundColor: '#FEF2F2' },
+  opdStatusDelayed: { backgroundColor: '#FFFBEB' },
+  opdStatusText: { fontSize: 11, fontWeight: '900', color: '#047857' },
+  opdActionRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  opdPrimaryBtn: { flex: 1.6, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#16A34A', paddingVertical: 11, borderRadius: 12 },
+  opdPrimaryBtnText: { color: '#fff', fontSize: 13, fontWeight: '900' },
+  opdSecondaryBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: '#EEF2FF', paddingVertical: 11, borderRadius: 12 },
+  opdSecondaryBtnText: { color: '#1A237E', fontSize: 13, fontWeight: '900' },
+  opdPauseRow: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  opdPauseBtn: { flex: 1.4, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', paddingVertical: 9, borderRadius: 12 },
+  opdPauseBtnText: { color: '#DC2626', fontSize: 12, fontWeight: '900' },
+  opdDelayBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', paddingVertical: 9, borderRadius: 12 },
+  opdDelayBtnText: { color: '#B45309', fontSize: 12, fontWeight: '900' },
+  opdResumeBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#1A237E', paddingVertical: 10, borderRadius: 12 },
+  opdResumeBtnText: { color: '#fff', fontSize: 13, fontWeight: '900' },
 });

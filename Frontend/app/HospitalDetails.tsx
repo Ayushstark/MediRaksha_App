@@ -22,7 +22,6 @@ import {
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { Ionicons, MaterialIcons, FontAwesome5, Feather } from '@expo/vector-icons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { ROUTING_KEY } from "@/constants/geoapify";
 import { getDoctorsForHospital, Doctor } from '../services/doctorService';
 
 export default function HospitalDetails() {

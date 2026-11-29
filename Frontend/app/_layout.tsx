@@ -1,11 +1,14 @@
 import { Stack } from 'expo-router';
 import { ToastProvider } from '../components/ui/ToastProvider';
 
+export const unstable_settings = {
+  initialRouteName: 'index',
+};
+
 export default function RootLayout() {
   return (
     <ToastProvider>
       <Stack
-        initialRouteName="index"
         screenOptions={{
           headerShown: false,
           animation: 'slide_from_right',

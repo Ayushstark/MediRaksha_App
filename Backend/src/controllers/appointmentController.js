@@ -1,16 +1,28 @@
 import { pool } from '../config/db.js';
+import { ensureRollingSlotsForDoctor } from './opdScheduleController.js';
 
 // GET /api/user/meetings/all
 export const getAllMeetings = async (req, res) => {
   const userId = req.user.id;
 
   try {
-    // Automatically mark passed pending or confirmed appointments as 'missed'
+    // Automatically mark passed pending or confirmed appointments as 'missed' (respecting OPD pause & delay)
     await pool.query(
-      `UPDATE "Appointment"
+      `UPDATE "Appointment" a
        SET status = 'missed', "updated_at" = NOW()
-       WHERE status IN ('pending', 'confirmed')
-         AND ("appointmentDate" < CURRENT_DATE OR ("appointmentDate" = CURRENT_DATE AND "slotTime"::time <= CURRENT_TIME))`
+       FROM "Doctor" d
+       WHERE a."doctorId" = d.id
+         AND a."userId" = $1
+         AND a.status IN ('pending', 'confirmed')
+         AND NOT (d."opdStatusDate" = CURRENT_DATE AND d."opdStatus" = 'paused')
+         AND (
+           a."appointmentDate" < CURRENT_DATE
+           OR (
+             a."appointmentDate" = CURRENT_DATE
+             AND (a."slotTime"::time + (CASE WHEN d."opdStatusDate" = CURRENT_DATE THEN COALESCE(d."opdDelayMinutes", 0) ELSE 0 END * INTERVAL '1 minute')) <= CURRENT_TIME
+           )
+         )`,
+      [userId]
     );
 
     // Also mark linked booked slots as 'missed'
@@ -26,13 +38,19 @@ export const getAllMeetings = async (req, res) => {
     const { rows: appointments } = await pool.query(
       `SELECT 
         a.id,
+        a."doctorId",
         TO_CHAR(a."appointmentDate", 'YYYY-MM-DD') AS "appointmentDate",
         TO_CHAR(a."slotTime", 'HH24:MI') AS "slotTime",
         a.status,
         a."reasonOfAppointment",
+        a."tokenNumber",
+        a."sessionLabel",
+        a."locationName",
         d.name       AS "doctorName",
         d.speciality AS "speciality",
-        d.hospital   AS "hospital",
+        COALESCE(a."locationName", d.hospital) AS "hospital",
+        CASE WHEN d."opdStatusDate" = CURRENT_DATE THEN COALESCE(d."opdStatus", 'normal') ELSE 'normal' END AS "opdStatus",
+        CASE WHEN d."opdStatusDate" = CURRENT_DATE THEN COALESCE(d."opdDelayMinutes", 0) ELSE 0 END AS "opdDelayMinutes",
         TO_CHAR(s."bookingDate", 'YYYY-MM-DD') AS "bookingDate",
         TO_CHAR(s."slotTime", 'HH24:MI') AS "availableSlotTime",
         s.status     AS "slotStatus"
@@ -168,7 +186,9 @@ export const bookMeeting = async (req, res) => {
 
     // Lock the slot row to prevent race conditions and ensure it is strictly in the future
     const { rows: slot } = await client.query(
-      `SELECT id, status, TO_CHAR("bookingDate", 'YYYY-MM-DD') AS "bookingDate", "slotTime" FROM "Slot"
+      `SELECT id, status, TO_CHAR("bookingDate", 'YYYY-MM-DD') AS "bookingDate", "slotTime",
+              "tokenNumber", "sessionLabel", "locationName"
+       FROM "Slot"
        WHERE id = $1 AND "doctorId" = $2 AND status = 'available'
          AND ("bookingDate" > CURRENT_DATE OR ("bookingDate" = CURRENT_DATE AND "slotTime"::time > CURRENT_TIME))
        FOR UPDATE`,
@@ -213,10 +233,20 @@ export const bookMeeting = async (req, res) => {
     // FIX 11: Column list was wrapped in quotes making it a string literal, not columns
     // FIX 12: pg has no result.insertId — use RETURNING id instead
     const { rows: inserted } = await client.query(
-      `INSERT INTO "Appointment" ("userId", "doctorId", "slotId", "slotTime", "appointmentDate", "reasonOfAppointment", status)
-       VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+      `INSERT INTO "Appointment" ("userId", "doctorId", "slotId", "slotTime", "appointmentDate", "reasonOfAppointment", "tokenNumber", "sessionLabel", "locationName", status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending')
        RETURNING id`,
-      [userId, doctorId, slotId, selectedTime, selectedDate, reasonOfAppointment || null]
+      [
+        userId,
+        doctorId,
+        slotId,
+        selectedTime,
+        selectedDate,
+        reasonOfAppointment || null,
+        selectedSlot.tokenNumber || null,
+        selectedSlot.sessionLabel || null,
+        selectedSlot.locationName || null,
+      ]
     );
 
     await client.query('COMMIT');
@@ -247,13 +277,20 @@ export const getAvailableSlots = async (req, res) => {
 
   try {
     const { rows: doctor } = await pool.query(
-      `SELECT id, name, speciality, hospital FROM "Doctor" WHERE id = $1`,
+      `SELECT id, name, speciality, hospital,
+              CASE WHEN "opdStatusDate" = CURRENT_DATE THEN COALESCE("opdStatus", 'normal') ELSE 'normal' END AS "opdStatus",
+              CASE WHEN "opdStatusDate" = CURRENT_DATE THEN COALESCE("opdDelayMinutes", 0) ELSE 0 END AS "opdDelayMinutes",
+              CASE WHEN "opdStatusDate" = CURRENT_DATE THEN "opdNote" ELSE NULL END AS "opdNote"
+       FROM "Doctor" WHERE id = $1`,
       [doctorId]
     );
 
     if (doctor.length === 0) {
       return res.status(404).json({ success: false, message: 'Doctor not found' });
     }
+
+    // Lazy-materialize standing weekly shifts for the next 14 days
+    await ensureRollingSlotsForDoctor(doctorId);
 
     // Immediately remove passed unbooked slots from the database so they vanish completely
     await pool.query(
@@ -263,7 +300,8 @@ export const getAvailableSlots = async (req, res) => {
     );
 
     const { rows: slots } = await pool.query(
-      `SELECT id, TO_CHAR("bookingDate", 'YYYY-MM-DD') AS "bookingDate", TO_CHAR("slotTime", 'HH24:MI') AS "slotTime", status, created_at
+      `SELECT id, TO_CHAR("bookingDate", 'YYYY-MM-DD') AS "bookingDate", TO_CHAR("slotTime", 'HH24:MI') AS "slotTime",
+              status, COALESCE("mode", 'slot') AS "mode", "tokenNumber", "sessionLabel", "locationName", created_at
        FROM "Slot"
        WHERE "doctorId" = $1 AND status = 'available'
          AND "bookingDate" >= GREATEST($2::date, CURRENT_DATE)

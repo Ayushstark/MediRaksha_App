@@ -410,40 +410,43 @@ export default function MedicalReportsScreen() {
         </View>
       </LinearGradient>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.workspaceTabs}>
-        {[
-          { key: 'overview' as const, label: 'Overview', icon: 'grid-outline' },
-          { key: 'collections' as const, label: 'Collections', icon: 'layers-outline' },
-          { key: 'timeline' as const, label: 'Timeline', icon: 'time-outline' },
-          { key: 'summary' as const, label: 'Health Summary', icon: 'heart-outline' },
-        ].map(tab => (
-          <TouchableOpacity key={tab.key} style={[styles.workspaceTab, workspaceTab === tab.key && styles.workspaceTabActive]} onPress={() => setWorkspaceTab(tab.key)}>
-            <Ionicons name={tab.icon as any} size={16} color={workspaceTab === tab.key ? '#fff' : '#64748B'} />
-            <Text style={[styles.workspaceTabText, workspaceTab === tab.key && styles.workspaceTabTextActive]}>{tab.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+      <View style={styles.workspaceTabsWrapper}>
+        <ScrollView horizontal style={styles.horizontalScrollBar} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.workspaceTabs}>
+          {[
+            { key: 'overview' as const, label: 'Overview', icon: 'grid-outline' },
+            { key: 'collections' as const, label: 'Collections', icon: 'layers-outline' },
+            { key: 'timeline' as const, label: 'Timeline', icon: 'time-outline' },
+            { key: 'summary' as const, label: 'Health Summary', icon: 'heart-outline' },
+          ].map(tab => (
+            <TouchableOpacity key={tab.key} style={[styles.workspaceTab, workspaceTab === tab.key && styles.workspaceTabActive]} onPress={() => setWorkspaceTab(tab.key)}>
+              <Ionicons name={tab.icon as any} size={16} color={workspaceTab === tab.key ? '#fff' : '#64748B'} />
+              <Text style={[styles.workspaceTabText, workspaceTab === tab.key && styles.workspaceTabTextActive]}>{tab.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </View>
 
       {workspaceTab === 'collections' ? (
-        <ScrollView contentContainerStyle={styles.workspaceContent} showsVerticalScrollIndicator={false}>
-          <View style={styles.workspaceHeadingRow}><View><Text style={styles.workspaceTitle}>Your Collections</Text><Text style={styles.workspaceSubtitle}>Group records around a condition, visit, or family member.</Text></View><TouchableOpacity style={styles.addCollectionButton} onPress={() => setCollectionModalOpen(true)}><Ionicons name="add" size={18} color="#fff" /><Text style={styles.addCollectionText}>New</Text></TouchableOpacity></View>
+        <ScrollView style={styles.workspaceScroll} contentContainerStyle={styles.workspaceContent} showsVerticalScrollIndicator={false}>
+          <View style={styles.workspaceHeadingRow}><View style={{ flex: 1 }}><Text style={styles.workspaceTitle}>Your Collections</Text><Text style={styles.workspaceSubtitle}>Group records around a condition, visit, or family member.</Text></View><TouchableOpacity style={styles.addCollectionButton} onPress={() => setCollectionModalOpen(true)}><Ionicons name="add" size={18} color="#fff" /><Text style={styles.addCollectionText}>New</Text></TouchableOpacity></View>
           {collections.length === 0 ? <EmptyState icon="layers-outline" title="No collections yet" subtitle="Create a collection to organize related medical records." /> : collections.map(collection => <View key={collection.id} style={styles.collectionCard}><View style={styles.collectionIcon}><Ionicons name="layers" size={22} color="#1A237E" /></View><View style={{ flex: 1 }}><Text style={styles.collectionName}>{collection.name}</Text><Text style={styles.collectionDescription}>{collection.description || 'No description added'}</Text><Text style={styles.collectionMeta}>{collection.recordCount ?? collection.recentRecords?.length ?? 0} records</Text></View><Ionicons name="chevron-forward" size={20} color="#94A3B8" /></View>)}
         </ScrollView>
       ) : workspaceTab === 'timeline' ? (
-        <ScrollView contentContainerStyle={styles.workspaceContent} showsVerticalScrollIndicator={false}>
+        <ScrollView style={styles.workspaceScroll} contentContainerStyle={styles.workspaceContent} showsVerticalScrollIndicator={false}>
           <Text style={styles.workspaceTitle}>Medical Timeline</Text><Text style={styles.workspaceSubtitle}>A chronological view of your uploaded records and visits.</Text>
           {timelineReports.length === 0 ? <EmptyState icon="time-outline" title="No timeline events" subtitle="Uploaded reports will appear here chronologically." /> : <View style={styles.timeline}>{timelineReports.map((report, index) => <View key={report.id} style={styles.timelineRow}><View style={styles.timelineRail}><View style={styles.timelineDot} />{index < timelineReports.length - 1 ? <View style={styles.timelineLine} /> : null}</View><View style={styles.timelineCard}><Text style={styles.timelineDate}>{new Date(report.visitDate || report.createdAt || report.created_at || Date.now()).toLocaleDateString()}</Text><Text style={styles.timelineTitle}>{report.title}</Text><Text style={styles.timelineMeta}>{formatCategoryLabel(String(report.category))}{report.doctorName ? ` - ${report.doctorName}` : ''}</Text>{report.hospital ? <Text style={styles.timelineHospital}>{report.hospital}</Text> : null}</View></View>)}</View>}
         </ScrollView>
       ) : workspaceTab === 'summary' ? (
-        <ScrollView contentContainerStyle={styles.workspaceContent} showsVerticalScrollIndicator={false}>
-          <View style={styles.workspaceHeadingRow}><View><Text style={styles.workspaceTitle}>Patient Health Summary</Text><Text style={styles.workspaceSubtitle}>Keep essential information ready for your care team.</Text></View><TouchableOpacity style={styles.editSummaryButton} onPress={openSummaryEditor}><Feather name="edit-2" size={16} color="#1A237E" /><Text style={styles.editSummaryText}>Edit</Text></TouchableOpacity></View>
+        <ScrollView style={styles.workspaceScroll} contentContainerStyle={styles.workspaceContent} showsVerticalScrollIndicator={false}>
+          <View style={styles.workspaceHeadingRow}><View style={{ flex: 1 }}><Text style={styles.workspaceTitle}>Patient Health Summary</Text><Text style={styles.workspaceSubtitle}>Keep essential information ready for your care team.</Text></View><TouchableOpacity style={styles.editSummaryButton} onPress={openSummaryEditor}><Feather name="edit-2" size={16} color="#1A237E" /><Text style={styles.editSummaryText}>Edit</Text></TouchableOpacity></View>
           <SummaryItem icon="water-outline" label="Blood group" value={healthSummary?.bloodGroup} /><SummaryItem icon="pulse-outline" label="Known conditions" value={healthSummary?.knownConditions} /><SummaryItem icon="alert-circle-outline" label="Allergies" value={healthSummary?.allergies} /><SummaryItem icon="call-outline" label="Emergency contact" value={healthSummary?.emergencyContact} /><SummaryItem icon="document-text-outline" label="Health remarks" value={healthSummary?.healthRemarks} />
           {!healthSummary && <EmptyState icon="heart-outline" title="Summary not added" subtitle="Add your blood group, conditions, allergies, and emergency contact." />}
         </ScrollView>
       ) : null}
 
       {workspaceTab === 'overview' ? <>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statsScroll}>
+      <View style={styles.statsWrapper}>
+      <ScrollView horizontal style={styles.horizontalScrollBar} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statsScroll}>
         {categoryCounts.map((cat) => (
           <TouchableOpacity
             key={cat.value}
@@ -459,6 +462,7 @@ export default function MedicalReportsScreen() {
           </TouchableOpacity>
         ))}
       </ScrollView>
+      </View>
 
       <View style={styles.documentHeader}>
         <View>
@@ -491,7 +495,8 @@ export default function MedicalReportsScreen() {
         )}
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterTabs}>
+      <View style={styles.filterTabsWrapper}>
+      <ScrollView horizontal style={styles.horizontalScrollBar} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterTabs}>
         {categoryCounts.map((cat) => (
           <TouchableOpacity
             key={`tab-${cat.value}`}
@@ -521,11 +526,15 @@ export default function MedicalReportsScreen() {
           </TouchableOpacity>
         ))}
       </ScrollView>
+      </View>
 
       {fetchError ? (
-        <ErrorState title="Unable to load records" subtitle={fetchError} onRetry={() => fetchReports()} />
+        <View style={styles.workspaceScroll}>
+          <ErrorState title="Unable to load records" subtitle={fetchError} onRetry={() => fetchReports()} />
+        </View>
       ) : (
         <FlatList
+          style={styles.reportsList}
           data={filteredReports}
           keyExtractor={(item) => item.id}
           renderItem={renderReportCard}
@@ -742,6 +751,31 @@ const styles = StyleSheet.create({
   headerSubtitle: { color: 'rgba(255,255,255,0.78)', fontSize: 12, lineHeight: 17, marginTop: 3 },
   headerRight: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.2)', justifyContent: 'center', alignItems: 'center' },
   reportCount: { color: '#fff', fontWeight: 'bold', fontSize: 16 },
+  workspaceTabsWrapper: {
+    flexGrow: 0,
+    flexShrink: 0,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  horizontalScrollBar: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  statsWrapper: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  filterTabsWrapper: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  workspaceScroll: {
+    flex: 1,
+  },
+  reportsList: {
+    flex: 1,
+  },
   workspaceTabs: {
     paddingHorizontal: 16,
     paddingVertical: 10,
@@ -766,7 +800,7 @@ const styles = StyleSheet.create({
   workspaceTabActive: { backgroundColor: '#1A237E', borderColor: '#1A237E' },
   workspaceTabText: { color: '#64748B', fontSize: 12, fontWeight: '900' },
   workspaceTabTextActive: { color: '#fff' },
-  workspaceContent: { padding: 18, paddingBottom: 110 },
+  workspaceContent: { flexGrow: 1, padding: 18, paddingBottom: 110 },
   workspaceHeadingRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 16 },
   workspaceTitle: { color: '#0F172A', fontSize: 20, fontWeight: '900' },
   workspaceSubtitle: { color: '#64748B', fontSize: 12, lineHeight: 18, marginTop: 5, maxWidth: 270 },
@@ -823,11 +857,11 @@ const styles = StyleSheet.create({
   documentSubtitle: { color: '#64748B', fontSize: 12, marginTop: 2 },
   documentCountPill: { backgroundColor: '#EEF2FF', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
   documentCountText: { color: '#1A237E', fontSize: 12, fontWeight: '900' },
-  filterTabs: { paddingHorizontal: 16, paddingBottom: 6, gap: 8 },
-  filterTab: { flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#fff', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
-  filterTabText: { color: '#64748B', fontSize: 12, fontWeight: '900' },
-  filterCount: { minWidth: 22, height: 22, paddingHorizontal: 6, borderRadius: 11, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
-  filterCountText: { color: '#64748B', fontSize: 11, fontWeight: '900' },
+  filterTabs: { paddingHorizontal: 16, paddingBottom: 6, gap: 6, alignItems: 'center', flexDirection: 'row' },
+  filterTab: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#fff', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, height: 34, flexShrink: 0 },
+  filterTabText: { color: '#64748B', fontSize: 11, fontWeight: '900', includeFontPadding: false },
+  filterCount: { minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  filterCountText: { color: '#64748B', fontSize: 10, fontWeight: '900', includeFontPadding: false },
   listContent: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 100 },
   reportCard: { flexDirection: 'row', backgroundColor: '#fff', borderRadius: 16, padding: 16, marginBottom: 12, elevation: 2 },
   categoryBadge: { width: 52, height: 52, borderRadius: 14, justifyContent: 'center', alignItems: 'center', marginRight: 14 },

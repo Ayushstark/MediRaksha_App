@@ -19,7 +19,7 @@ LogBox.ignoreLogs([]); // DO NOT ignore errors
 import { PLACES_KEY } from "@/constants/geoapify";
 import * as Location from 'expo-location';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { registerPartnerHospitals, seedNearbyPartnerHospitals } from '../services/hospitalService';
+import { registerPartnerHospitals, searchNearbyGeoapifyHospitals, seedNearbyPartnerHospitals } from '../services/hospitalService';
 
 const SPECIALITIES = [
   'All', 'General', 'Cardiology', 'Orthopedics', 'Pediatrics',
@@ -192,49 +192,62 @@ export default function NearbyHospitals() {
     radius: number
   ) => {
     try {
-      if (!PLACES_KEY) {
-        throw new Error('Geoapify Places API key is not configured');
-      }
+      let hospitalsData: Hospital[] = [];
 
-      const url =
-        `https://api.geoapify.com/v2/places` +
-        `?categories=healthcare.hospital` +
-        `&filter=circle:${userLon},${userLat},${radius}` +
-        `&limit=50` +
-        `&apiKey=${encodeURIComponent(PLACES_KEY)}`;
+      if (PLACES_KEY) {
+        try {
+          const url =
+            `https://api.geoapify.com/v2/places` +
+            `?categories=healthcare.hospital` +
+            `&filter=circle:${userLon},${userLat},${radius}` +
+            `&limit=50` +
+            `&apiKey=${encodeURIComponent(PLACES_KEY)}`;
 
-      const response = await fetch(url);
+          const response = await fetch(url);
 
-      if (!response.ok) {
-        const text = await response.text();
-        if (response.status === 401) {
-          throw new Error('GEOAPIFY_INVALID_KEY');
+          if (!response.ok) {
+            const text = await response.text();
+            throw new Error(response.status === 401 ? 'GEOAPIFY_INVALID_KEY' : text);
+          }
+
+          const data = await response.json();
+          hospitalsData = (data.features || []).map((item: any) => ({
+            id: item.properties.place_id,
+            name: item.properties.name || "Unnamed Hospital",
+            latitude: item.properties.lat,
+            longitude: item.properties.lon,
+            speciality: inferSpeciality(item.properties.name || ""),
+            address:
+              item.properties.address_line1 ||
+              item.properties.address_line2 ||
+              "Address not available",
+            phone:
+              item.properties["contact:phone"] ||
+              item.properties.phone ||
+              "",
+            emergency: item.properties.categories?.includes(
+              "healthcare.hospital"
+            ),
+          }));
+        } catch (clientGeoapifyError: any) {
+          console.warn('Direct Geoapify lookup failed, trying backend proxy:', clientGeoapifyError?.message || clientGeoapifyError);
         }
-        throw new Error(text);
       }
 
-      const data = await response.json();
-
-      const hospitalsData: Hospital[] = (data.features || []).map(
-        (item: any) => ({
-          id: item.properties.place_id,
-          name: item.properties.name || "Unnamed Hospital",
-          latitude: item.properties.lat,
-          longitude: item.properties.lon,
-          speciality: inferSpeciality(item.properties.name || ""),
-          address:
-            item.properties.address_line1 ||
-            item.properties.address_line2 ||
-            "Address not available",
-          phone:
-            item.properties["contact:phone"] ||
-            item.properties.phone ||
-            "",
-          emergency: item.properties.categories?.includes(
-            "healthcare.hospital"
-          ),
-        })
-      );
+      if (hospitalsData.length === 0) {
+        const proxyHospitals = await searchNearbyGeoapifyHospitals(userLat, userLon, radius, 50);
+        hospitalsData = proxyHospitals.map((item) => ({
+          id: item.placeId || item.id,
+          name: item.name || "Unnamed Hospital",
+          latitude: Number(item.lat),
+          longitude: Number(item.lon),
+          speciality: inferSpeciality(item.name || ""),
+          address: item.address || "Address not available",
+          phone: "",
+          emergency: Array.isArray(item.categories) && item.categories.includes("healthcare.hospital"),
+          distance: typeof item.distanceMeters === 'number' ? item.distanceMeters : undefined,
+        }));
+      }
 
       const hospitalsWithDistance = hospitalsData
         .map((h) => ({
@@ -257,7 +270,7 @@ export default function NearbyHospitals() {
       setHospitals(withPartners);
       setFilteredHospitals(withPartners);
     } catch (error: any) {
-      console.error("Geoapify error:", error);
+      console.warn("Geoapify unavailable, using OpenStreetMap/partner fallback:", error?.message || error);
       try {
         const latitudeDelta = radius / 111320;
         const longitudeDelta = radius / (111320 * Math.max(Math.cos(userLat * Math.PI / 180), 0.2));
@@ -633,6 +646,7 @@ export default function NearbyHospitals() {
       {/* Speciality Filter */}
       <View style={styles.filterContainer}>
         <FlatList
+          style={styles.horizontalScroll}
           data={SPECIALITIES}
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -679,6 +693,7 @@ export default function NearbyHospitals() {
 
       {/* Hospital List */}
       <FlatList
+        style={{ flex: 1 }}
         data={filteredHospitals}
         keyExtractor={(item) => item.id.toString()}
         refreshControl={
@@ -895,6 +910,12 @@ const styles = StyleSheet.create({
   filterContainer: {
     paddingVertical: 6,
     backgroundColor: '#fff',
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  horizontalScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
   },
   filterList: {
     paddingHorizontal: 16,

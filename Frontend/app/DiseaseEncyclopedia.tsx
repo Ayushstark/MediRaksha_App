@@ -93,7 +93,7 @@ export default function DiseaseEncyclopediaScreen() {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+      <StatusBar barStyle="dark-content" />
 
       {/* Header */}
       <View style={styles.header}>
@@ -131,6 +131,7 @@ export default function DiseaseEncyclopediaScreen() {
       <View style={styles.categoryContainer}>
         <ScrollView
           horizontal
+          style={styles.horizontalScroll}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.categoryList}
         >
@@ -166,6 +167,7 @@ export default function DiseaseEncyclopediaScreen() {
         </View>
       ) : (
         <FlatList
+          style={{ flex: 1 }}
           data={filteredDiseases}
           keyExtractor={(item) => String(item.id || item.code || item.name)}
           contentContainerStyle={styles.listContainer}
@@ -424,6 +426,12 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  horizontalScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
   },
   categoryList: {
     paddingHorizontal: 16,

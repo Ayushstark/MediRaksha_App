@@ -113,6 +113,7 @@ export default function SpecializationPickerModal({
         <View style={styles.categoryContainer}>
           <ScrollView
             horizontal
+            style={styles.horizontalScroll}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.categoryScroll}
           >
@@ -135,6 +136,7 @@ export default function SpecializationPickerModal({
 
         {/* Specialization List */}
         <FlatList
+          style={{ flex: 1 }}
           data={filteredSpecializations}
           keyExtractor={(item) => item.value}
           contentContainerStyle={styles.specListContent}
@@ -248,7 +250,8 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   modalSearchInput: { flex: 1, fontSize: 14, color: '#1E293B' },
-  categoryContainer: { paddingBottom: 8, backgroundColor: '#F8FAFC' },
+  categoryContainer: { paddingBottom: 8, backgroundColor: '#F8FAFC', flexGrow: 0, flexShrink: 0 },
+  horizontalScroll: { flexGrow: 0, flexShrink: 0 },
   categoryScroll: { paddingHorizontal: 16, gap: 8 },
   categoryPill: {
     paddingHorizontal: 14,

@@ -200,7 +200,7 @@ export default function MeetingRequests() {
             </View>
 
             <View style={styles.filterSection}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterList}>
+                <ScrollView horizontal style={styles.horizontalScroll} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterList}>
                     {FILTERS.map(f => (
                         <TouchableOpacity
                             key={f}
@@ -219,6 +219,7 @@ export default function MeetingRequests() {
                 <ActivityIndicator size="large" color="#1A237E" style={{ flex: 1 }} />
             ) : (
                 <FlatList
+                    style={{ flex: 1 }}
                     data={filtered}
                     renderItem={renderItem}
                     keyExtractor={item => item._id}
@@ -251,7 +252,8 @@ const styles = StyleSheet.create({
     rightBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
     headerTitleContainer: { flex: 1, alignItems: 'center' },
     headerTitle: { fontSize: 18, fontWeight: 'bold', color: '#1A237E' },
-    filterSection: { paddingVertical: 12 },
+    filterSection: { paddingVertical: 12, flexGrow: 0, flexShrink: 0 },
+    horizontalScroll: { flexGrow: 0, flexShrink: 0 },
     filterList: { paddingHorizontal: 20, alignItems: 'center', flexDirection: 'row' },
     filterChip: {
         height: 36,

@@ -6,7 +6,7 @@ let isLoggingOut = false;
 
 const apiClient = axios.create({
     baseURL: BACKEND_URL,
-    timeout: 25000,
+    timeout: 65000,
     headers: {
         'Content-Type': 'application/json',
     },

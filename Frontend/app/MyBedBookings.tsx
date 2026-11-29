@@ -537,6 +537,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
     gap: 10,
+    flexGrow: 0,
+    flexShrink: 0,
   },
   filterTab: {
     flex: 1,

@@ -13,9 +13,11 @@ export default async function seed() {
                 END IF;
                 
                 IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'appointment_status_enum') THEN
-                    CREATE TYPE appointment_status_enum AS ENUM ('pending', 'confirmed', 'cancelled', 'completed', 'missed');
+                    CREATE TYPE appointment_status_enum AS ENUM ('pending', 'confirmed', 'cancelled', 'completed', 'missed', 'in_progress', 'on_hold');
                 ELSE
                     ALTER TYPE appointment_status_enum ADD VALUE IF NOT EXISTS 'missed';
+                    ALTER TYPE appointment_status_enum ADD VALUE IF NOT EXISTS 'in_progress';
+                    ALTER TYPE appointment_status_enum ADD VALUE IF NOT EXISTS 'on_hold';
                 END IF;
                 
                 IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'slot_status_enum') THEN
@@ -58,6 +60,12 @@ export default async function seed() {
             ALTER TABLE "Doctor" ADD COLUMN IF NOT EXISTS "address" TEXT;
             ALTER TABLE "Doctor" ADD COLUMN IF NOT EXISTS "experience" INTEGER DEFAULT 8;
             ALTER TABLE "Doctor" ADD COLUMN IF NOT EXISTS "rating" NUMERIC(3, 2) DEFAULT 4.8;
+            ALTER TABLE "Doctor" ADD COLUMN IF NOT EXISTS "opdStatus" VARCHAR DEFAULT 'normal';
+            ALTER TABLE "Doctor" ADD COLUMN IF NOT EXISTS "opdDelayMinutes" INTEGER DEFAULT 0;
+            ALTER TABLE "Doctor" ADD COLUMN IF NOT EXISTS "opdPausedAt" TIMESTAMP;
+            ALTER TABLE "Doctor" ADD COLUMN IF NOT EXISTS "opdStatusDate" DATE;
+            ALTER TABLE "Doctor" ADD COLUMN IF NOT EXISTS "opdNote" TEXT;
+            ALTER TABLE "Doctor" ADD COLUMN IF NOT EXISTS "rollingDaysAhead" INTEGER DEFAULT 14;
 
             -- User Table
             CREATE TABLE IF NOT EXISTS "User" (
@@ -68,10 +76,12 @@ export default async function seed() {
                 "age" INTEGER,
                 "gender" gender_enum,
                 "registeredDoctorId" INTEGER,
+                "expoPushToken" VARCHAR,
                 "password" VARCHAR NOT NULL,
                 "created_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 "updated_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+            ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "expoPushToken" VARCHAR;
 
             -- Slot Table
             CREATE TABLE IF NOT EXISTS "Slot" (
@@ -81,9 +91,17 @@ export default async function seed() {
                 "bookingDate" DATE NOT NULL,
                 "slotTime" TIME NOT NULL DEFAULT '09:00',
                 "status" slot_status_enum DEFAULT 'available',
+                "mode" VARCHAR DEFAULT 'slot',
+                "tokenNumber" INTEGER,
+                "sessionLabel" VARCHAR,
+                "locationName" VARCHAR,
                 "created_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 "updated_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+            ALTER TABLE "Slot" ADD COLUMN IF NOT EXISTS "mode" VARCHAR DEFAULT 'slot';
+            ALTER TABLE "Slot" ADD COLUMN IF NOT EXISTS "tokenNumber" INTEGER;
+            ALTER TABLE "Slot" ADD COLUMN IF NOT EXISTS "sessionLabel" VARCHAR;
+            ALTER TABLE "Slot" ADD COLUMN IF NOT EXISTS "locationName" VARCHAR;
 
             -- Appointment Table
             CREATE TABLE IF NOT EXISTS "Appointment" (
@@ -95,10 +113,46 @@ export default async function seed() {
                 "slotTime" TIME,
                 "appointmentDate" DATE NOT NULL,
                 "reasonOfAppointment" VARCHAR,
+                "tokenNumber" INTEGER,
+                "sessionLabel" VARCHAR,
+                "locationName" VARCHAR,
                 "status" appointment_status_enum DEFAULT 'pending',
                 "created_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 "updated_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+            ALTER TABLE "Appointment" ADD COLUMN IF NOT EXISTS "tokenNumber" INTEGER;
+            ALTER TABLE "Appointment" ADD COLUMN IF NOT EXISTS "sessionLabel" VARCHAR;
+            ALTER TABLE "Appointment" ADD COLUMN IF NOT EXISTS "locationName" VARCHAR;
+
+            -- Standing Split-Shift Schedule & Exception-Only Leave Tables
+            CREATE TABLE IF NOT EXISTS "DoctorShift" (
+                "id" SERIAL PRIMARY KEY,
+                "doctorId" INTEGER NOT NULL,
+                "dayOfWeek" INTEGER NOT NULL,
+                "startTime" TIME NOT NULL,
+                "endTime" TIME NOT NULL,
+                "slotDurationMinutes" INTEGER DEFAULT 15,
+                "mode" VARCHAR DEFAULT 'slot',
+                "maxTokens" INTEGER,
+                "sessionLabel" VARCHAR,
+                "locationName" VARCHAR,
+                "isActive" BOOLEAN DEFAULT true,
+                "created_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                "updated_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS "DoctorLeave" (
+                "id" SERIAL PRIMARY KEY,
+                "doctorId" INTEGER NOT NULL,
+                "leaveDate" DATE NOT NULL,
+                "reason" VARCHAR,
+                "created_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE ("doctorId", "leaveDate")
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_slot_doc_date_status ON "Slot" ("doctorId", "bookingDate", "status");
+            CREATE INDEX IF NOT EXISTS idx_appt_doc_date_status ON "Appointment" ("doctorId", "appointmentDate", "status");
+            CREATE INDEX IF NOT EXISTS idx_shift_doc_active ON "DoctorShift" ("doctorId", "isActive");
 
             -- Report Table
             CREATE TABLE IF NOT EXISTS "Report" (

@@ -21,7 +21,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { Feather, Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   getMediConnectHospital,
   getMediConnectNearby,
@@ -47,6 +47,7 @@ type MediConnectReview = { id: string; entityType: 'hospital' | 'doctor'; entity
 
 export default function MediConnect() {
   const router = useRouter();
+  const { initialCategory } = useLocalSearchParams<{ initialCategory?: string }>();
   const { width } = useWindowDimensions();
   const [hospitals, setHospitals] = useState<MediConnectHospital[]>([]);
   const [query, setQuery] = useState('');
@@ -59,7 +60,10 @@ export default function MediConnect() {
   const [location, setLocation] = useState<Location.LocationObjectCoords | null>(null);
   const [selected, setSelected] = useState<MediConnectHospital | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [category, setCategory] = useState<'hospitals' | 'doctors' | 'labs' | 'pharmacies' | 'packages'>('hospitals');
+  const [category, setCategory] = useState<'hospitals' | 'doctors' | 'labs' | 'pharmacies' | 'packages'>(() => {
+    const valid = ['hospitals', 'doctors', 'labs', 'pharmacies', 'packages'];
+    return initialCategory && valid.includes(initialCategory) ? (initialCategory as any) : 'hospitals';
+  });
   const [homeCollectionOnly, setHomeCollectionOnly] = useState(false);
   const [deliveryOnly, setDeliveryOnly] = useState(false);
   const [requestedPackage, setRequestedPackage] = useState<number | null>(null);
@@ -223,7 +227,7 @@ export default function MediConnect() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+      <StatusBar barStyle="dark-content" />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}>
         <View style={styles.header}>
           <TouchableOpacity onPress={() => router.back()} style={styles.iconButton}>
@@ -346,7 +350,7 @@ export default function MediConnect() {
               <View style={styles.sheetHandle} />
               {selected ? <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.detailContent}>
                 <View style={styles.sheetHeader}><View style={{ flex: 1 }}><Text style={styles.detailTitle}>{selected.name}</Text><Text style={styles.muted}>{labelize(selected.type)}{selected.city ? ` - ${selected.city}` : ''}</Text></View><TouchableOpacity onPress={() => setSelected(null)}><Ionicons name="close-circle" size={28} color="#94A3B8" /></TouchableOpacity></View>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.detailTabs}>
+                <ScrollView horizontal style={styles.detailTabsScroll} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.detailTabs}>
                   {(['overview', 'departments', 'services', 'insurance', 'doctors', 'reviews', 'contact'] as const).map(tab => <TouchableOpacity key={tab} style={[styles.detailTab, hospitalDetailTab === tab && styles.detailTabActive]} onPress={() => { setHospitalDetailTab(tab); if (tab === 'reviews') loadReviews('hospital', selected.id); }}><Text style={[styles.detailTabText, hospitalDetailTab === tab && styles.detailTabTextActive]}>{labelize(tab)}</Text></TouchableOpacity>)}
                 </ScrollView>
                 {detailLoading ? <ActivityIndicator color="#1A237E" style={{ margin: 18 }} /> : null}
@@ -419,8 +423,8 @@ const styles = StyleSheet.create({
   iconButton: { width: 42, height: 42, borderRadius: 14, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   title: { color: '#0F172A', fontSize: 24, fontWeight: '900' },
   subtitle: { color: '#64748B', marginTop: 2, fontSize: 13, fontWeight: '600' },
-  categoryTabsWrap: { marginBottom: 12 },
-  categoryTabs: { height: 68 },
+  categoryTabsWrap: { marginBottom: 12, flexGrow: 0, flexShrink: 0 },
+  categoryTabs: { height: 68, flexGrow: 0, flexShrink: 0 },
   categoryTabsContent: { paddingHorizontal: 18, gap: 8, alignItems: 'center' },
   categoryTab: { height: 54, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 16, paddingHorizontal: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: '#E2E8F0' },
   categoryTabActive: { backgroundColor: '#1A237E', borderColor: '#1A237E' },
@@ -431,10 +435,11 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, color: '#0F172A', fontSize: 14 },
   searchActionBtn: { paddingHorizontal: 6, paddingVertical: 4 },
   searchAction: { color: '#1A237E', fontWeight: '900' },
-  filterScrollWrap: { marginBottom: 6 },
-  pharmacyFilterWrap: { marginBottom: 6 },
-  filterScroll: { height: 48 },
-  sortScroll: { height: 44, marginTop: 2 },
+  filterScrollWrap: { marginBottom: 6, flexGrow: 0, flexShrink: 0 },
+  pharmacyFilterWrap: { marginBottom: 6, flexGrow: 0, flexShrink: 0 },
+  filterScroll: { height: 48, flexGrow: 0, flexShrink: 0 },
+  sortScroll: { height: 44, marginTop: 2, flexGrow: 0, flexShrink: 0 },
+  detailTabsScroll: { flexGrow: 0, flexShrink: 0 },
   chips: { height: 44, paddingHorizontal: 18, gap: 8, alignItems: 'center' },
   chip: { height: 34, justifyContent: 'center', borderRadius: 17, paddingHorizontal: 13, backgroundColor: '#E2E8F0' },
   activeChip: { backgroundColor: '#1A237E' },

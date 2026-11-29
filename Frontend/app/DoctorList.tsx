@@ -347,7 +347,7 @@ export default function DoctorList() {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#1A237E" />
+      <StatusBar barStyle="light-content" />
 
       {/* Hero Header */}
       <LinearGradient colors={gradients.hero} style={styles.header}>
@@ -408,7 +408,7 @@ export default function DoctorList() {
 
       {/* Sort & Radius Control Row */}
       <View style={styles.controlsRow}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.controlsScroll}>
+        <ScrollView horizontal style={styles.horizontalScroll} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.controlsScroll}>
           <TouchableOpacity
             style={[styles.sortPill, sortBy === 'distance' && styles.sortPillActive]}
             onPress={() => setSortBy('distance')}
@@ -458,6 +458,7 @@ export default function DoctorList() {
       {/* Specialty Filter Chips */}
       <View style={styles.specialtySection}>
         <FlatList
+          style={styles.horizontalScroll}
           data={SPECIALTIES}
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -500,6 +501,7 @@ export default function DoctorList() {
         </View>
       ) : (
         <FlatList
+          style={{ flex: 1 }}
           data={filteredDoctors}
           renderItem={renderDoctorCard}
           keyExtractor={(item) => String(item.id || item._id)}
@@ -617,6 +619,12 @@ const styles = StyleSheet.create({
   },
   controlsRow: {
     paddingTop: 10,
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  horizontalScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
   },
   controlsScroll: {
     paddingHorizontal: spacing.lg,
@@ -669,6 +677,8 @@ const styles = StyleSheet.create({
   },
   specialtySection: {
     paddingVertical: 8,
+    flexGrow: 0,
+    flexShrink: 0,
   },
   specialtyList: {
     paddingHorizontal: spacing.lg,

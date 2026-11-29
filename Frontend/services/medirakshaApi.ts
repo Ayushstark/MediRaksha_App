@@ -178,6 +178,11 @@ export const normalizeAppointment = (appointment: any) => ({
   slotTime: normalizeTime(appointment.slotTime ?? appointment.startTime ?? appointment.time),
   startTime: normalizeTime(appointment.slotTime ?? appointment.startTime ?? appointment.time),
   reason: appointment.reasonOfAppointment,
+  tokenNumber: appointment.tokenNumber ?? null,
+  sessionLabel: appointment.sessionLabel ?? null,
+  locationName: appointment.locationName ?? null,
+  opdStatus: appointment.opdStatus ?? 'normal',
+  opdDelayMinutes: Number(appointment.opdDelayMinutes ?? 0),
   status: appointment.status === 'approved' ? 'confirmed' : appointment.status,
   patient: appointment.patient ?? {
     id: appointment.patientId ? String(appointment.patientId) : undefined,
@@ -204,6 +209,10 @@ export const normalizeSlot = (slot: any) => {
     slotTime: time24,
     time: time24,
     displayTime,
+    mode: slot.mode ?? 'slot',
+    tokenNumber: slot.tokenNumber ?? null,
+    sessionLabel: slot.sessionLabel ?? null,
+    locationName: slot.locationName ?? null,
   };
 };
 
@@ -324,6 +333,11 @@ export async function getPatientAppointments() {
   return Array.isArray(appointments) ? appointments.map(normalizeAppointment) : [];
 }
 
+export async function cancelAppointment(appointmentId: string) {
+  const response = await API.delete(`/user/meetings/${encodeURIComponent(appointmentId)}`);
+  return response.data;
+}
+
 export async function getDoctorAppointments() {
   const response = await API.get('/doctor/meetings/all');
   const appointments = response.data?.data ?? response.data ?? [];
@@ -435,4 +449,75 @@ export async function deleteDoctorSlotsBulk(slotIds: string[]) {
     slotIds.map(id => API.delete(`/doctor/slot/${id}`))
   );
   return response.map(res => res.data);
+}
+
+// ── STANDING SHIFTS, LEAVES & LIVE OPD QUEUE ───────────────────────────────
+
+export async function getDoctorShifts() {
+  const response = await API.get('/doctor/shifts');
+  return response.data?.data ?? [];
+}
+
+export async function saveDoctorShifts(payload: {
+  shifts: Array<{
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+    slotDurationMinutes?: number;
+    mode?: 'slot' | 'token';
+    maxTokens?: number;
+    sessionLabel?: string;
+    locationName?: string;
+  }>;
+  rollingDaysAhead?: number;
+}) {
+  const response = await API.put('/doctor/shifts', payload);
+  return response.data;
+}
+
+export async function getDoctorLeaves() {
+  const response = await API.get('/doctor/leaves');
+  return response.data?.data ?? [];
+}
+
+export async function addDoctorLeave(leaveDate: string, reason?: string) {
+  const response = await API.post('/doctor/leaves', { leaveDate, reason });
+  return response.data;
+}
+
+export async function removeDoctorLeave(leaveDate: string) {
+  const response = await API.delete(`/doctor/leaves/${encodeURIComponent(leaveDate)}`);
+  return response.data;
+}
+
+export async function getDoctorLiveQueue() {
+  const response = await API.get('/doctor/opd/queue');
+  return response.data?.data ?? null;
+}
+
+export async function updateDoctorOpdStatus(payload: {
+  status: 'normal' | 'paused' | 'delayed';
+  delayMinutes?: number;
+  note?: string;
+}) {
+  const response = await API.patch('/doctor/opd/status', payload);
+  return response.data?.data ?? null;
+}
+
+export async function callNextPatient(payload?: {
+  currentAppointmentId?: string | number;
+  action?: 'complete' | 'skip';
+}) {
+  const response = await API.post('/doctor/opd/next', payload || {});
+  return response.data?.data ?? null;
+}
+
+export async function getAppointmentLiveStatus(appointmentId: string) {
+  const response = await API.get(`/user/meetings/${encodeURIComponent(appointmentId)}/live-status`);
+  return response.data?.data ?? null;
+}
+
+export async function saveExpoPushToken(expoPushToken: string) {
+  const response = await API.post('/user/push-token', { expoPushToken });
+  return response.data;
 }

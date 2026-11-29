@@ -29,7 +29,8 @@ import {
 import {
   getUserDetails,
   updateUserProfile,
-  deleteUserAccount
+  deleteUserAccount,
+  savePushToken
 } from '../controllers/userController.js';
 
 import { 
@@ -39,6 +40,11 @@ import {
   bookMeeting, 
   getAvailableSlots 
 } from '../controllers/appointmentController.js';
+
+import {
+  getAppointmentLiveStatus,
+  streamDoctorQueue
+} from '../controllers/opdScheduleController.js';
 
 import {
   getUserAppointmentReportById,
@@ -179,6 +185,7 @@ router.delete('/collections/:id/records/:recordId', removeRecordFromCollection);
 router.get('/info/detail', getUserDetails);
 router.patch('/info/update', updateUserProfile);
 router.delete('/info/delete', deleteUserAccount);
+router.post('/push-token', savePushToken);
 
 /* ==========================================
     APPOINTMENT/MEETING MANAGEMENT ROUTES
@@ -187,10 +194,12 @@ router.get('/meetings/all', getAllMeetings);
 router.post('/meetings/:id/reports', uploadAppointmentReportFiles, uploadAppointmentReports);
 router.get('/meetings/:id/reports', getUserAppointmentReports);
 router.get('/meetings/:id/reports/:reportId', getUserAppointmentReportById);
+router.get('/meetings/:id/live-status', getAppointmentLiveStatus);
 router.get('/meetings/:id', getMeetingById);
 router.delete('/meetings/:id', deleteMeeting);
 router.post('/meetings/book', bookMeeting);
 router.get('/meetings/slot/:doctorId', getAvailableSlots);
+router.get('/doctor/:doctorId/live-queue', streamDoctorQueue);
 
 /* ==========================================
     DOCTOR-USER ASSOCIATION ROUTES

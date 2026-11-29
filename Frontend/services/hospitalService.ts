@@ -100,6 +100,32 @@ export async function getHospitalByPlaceId(
   }
 }
 
+export type BackendGeoapifyHospital = {
+  id: string;
+  placeId: string;
+  lat: number;
+  lon: number;
+  name: string;
+  address?: string;
+  distanceMeters?: number;
+  categories?: string[];
+};
+
+/**
+ * Search nearby hospitals via the backend Geoapify proxy so client-side keys are optional.
+ */
+export async function searchNearbyGeoapifyHospitals(
+  lat: number,
+  lon: number,
+  radius = 5000,
+  limit = 50
+): Promise<BackendGeoapifyHospital[]> {
+  const { data } = await apiClient.get('/hospital/geoapify/search', {
+    params: { lat, lon, radius, limit },
+  });
+  return Array.isArray(data?.data) ? data.data : [];
+}
+
 /**
  * Get ward availability for a partner hospital
  * Called after getHospitalByPlaceId confirms isPartner: true

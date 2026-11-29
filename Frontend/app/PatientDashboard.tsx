@@ -272,18 +272,13 @@ export default function PatientDashboard() {
         <View style={styles.actionRow}>
           <TouchableOpacity
             style={styles.primaryAction}
-            onPress={() => router.push({ pathname: '/BookAppointment', params: { skipDiscovery: 'true' } })}
+            onPress={() => router.push('/BookAppointment')}
           >
             <FontAwesome5 name="calendar-check" size={22} color="#fff" />
             <View style={styles.actionTextBlock}>
               <Text style={styles.primaryActionTitle}>Book Appointment</Text>
-              <Text style={styles.primaryActionSub}>Consult a doctor faster</Text>
+              <Text style={styles.primaryActionSub}>Find doctors, pick slots & confirm</Text>
             </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.secondaryAction} onPress={() => router.push('/DoctorList')}>
-            <FontAwesome5 name="user-md" size={20} color="#1A237E" />
-            <Text style={styles.secondaryActionText}>Doctors</Text>
           </TouchableOpacity>
         </View>
 
@@ -490,17 +485,6 @@ const styles = StyleSheet.create({
   actionTextBlock: { marginLeft: 14, flex: 1 },
   primaryActionTitle: { color: '#fff', fontSize: 17, fontWeight: '900' },
   primaryActionSub: { color: 'rgba(255,255,255,0.82)', fontSize: 12, marginTop: 3 },
-  secondaryAction: {
-    width: 104,
-    minHeight: 86,
-    borderRadius: 22,
-    backgroundColor: '#EEF2FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#DDE5FF',
-  },
-  secondaryActionText: { color: '#1A237E', fontWeight: '900', marginTop: 8 },
   appointmentCard: {
     marginHorizontal: 20,
     marginTop: 18,

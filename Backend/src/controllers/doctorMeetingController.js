@@ -1,6 +1,6 @@
 import { pool } from '../config/db.js';
 
-const VALID_APPOINTMENT_STATUSES = new Set(['pending', 'confirmed', 'cancelled', 'completed', 'missed']);
+const VALID_APPOINTMENT_STATUSES = new Set(['pending', 'confirmed', 'cancelled', 'completed', 'missed', 'in_progress', 'on_hold']);
 const REPORT_METADATA_COLUMNS = `
   r."id", r."userId", r."uploadedBy", r."doctorId", r."title", r."category",
   r."fileSize", r."mimeType", r."visibility", r."originalFileName",
@@ -17,12 +17,22 @@ export const getAllMeetings = async (req, res) => {
   }
 
   try {
-    // Automatically mark passed pending or confirmed appointments as 'missed'
+    // Automatically mark passed pending or confirmed appointments as 'missed' (respecting OPD pause & delay)
     await pool.query(
-      `UPDATE "Appointment"
+      `UPDATE "Appointment" a
        SET status = 'missed', "updated_at" = NOW()
-       WHERE "doctorId" = $1 AND status IN ('pending', 'confirmed')
-         AND ("appointmentDate" < CURRENT_DATE OR ("appointmentDate" = CURRENT_DATE AND "slotTime"::time <= CURRENT_TIME))`,
+       FROM "Doctor" d
+       WHERE a."doctorId" = d.id
+         AND a."doctorId" = $1
+         AND a.status IN ('pending', 'confirmed')
+         AND NOT (d."opdStatusDate" = CURRENT_DATE AND d."opdStatus" = 'paused')
+         AND (
+           a."appointmentDate" < CURRENT_DATE
+           OR (
+             a."appointmentDate" = CURRENT_DATE
+             AND (a."slotTime"::time + (CASE WHEN d."opdStatusDate" = CURRENT_DATE THEN COALESCE(d."opdDelayMinutes", 0) ELSE 0 END * INTERVAL '1 minute')) <= CURRENT_TIME
+           )
+         )`,
       [doctorId]
     );
 

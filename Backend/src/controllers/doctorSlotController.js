@@ -1,4 +1,5 @@
 import { pool } from '../config/db.js';
+import { ensureRollingSlotsForDoctor } from './opdScheduleController.js';
 
 const VALID_SLOT_STATUSES = new Set(['available', 'booked', 'blocked', 'completed', 'missed']);
 const VALID_WEEK_DAYS = new Set([0, 1, 2, 3, 4, 5, 6]);
@@ -84,7 +85,7 @@ const buildSlotRequests = ({ bookingDate, slotTime, startTime, endTime, startDat
       }
 
       const duration = Number(slotDurationMinutes || (endMin - startMin));
-      const validDuration = Number.isInteger(duration) && duration >= 15 ? duration : (endMin - startMin);
+      const validDuration = Number.isInteger(duration) && duration >= 10 ? duration : (endMin - startMin);
 
       const generated = [];
       for (let min = startMin; min + validDuration <= endMin; min += validDuration) {
@@ -123,8 +124,8 @@ const buildSlotRequests = ({ bookingDate, slotTime, startTime, endTime, startDat
     return { error: 'endDate cannot be before startDate.' };
   }
 
-  if (!Number.isInteger(duration) || duration < 15 || duration > 240) {
-    return { error: 'slotDurationMinutes must be between 15 and 240.' };
+  if (!Number.isInteger(duration) || duration < 10 || duration > 240) {
+    return { error: 'slotDurationMinutes must be between 10 and 240.' };
   }
 
   const rules = new Map();
@@ -173,6 +174,8 @@ export async function getAllSlots(req, res) {
   const { status, fromDate, toDate } = req.query;
 
   try {
+    await ensureRollingSlotsForDoctor(doctorId);
+
     // Immediately remove passed unbooked slots from the database so they vanish completely
     await pool.query(
       `DELETE FROM "Slot"
@@ -231,7 +234,8 @@ export async function getAllSlots(req, res) {
     }
 
     const { rows } = await pool.query(
-      `SELECT id, "userId", "doctorId", TO_CHAR("bookingDate", 'YYYY-MM-DD') AS "bookingDate", TO_CHAR("slotTime", 'HH24:MI') AS "slotTime", status, created_at, updated_at
+      `SELECT id, "userId", "doctorId", TO_CHAR("bookingDate", 'YYYY-MM-DD') AS "bookingDate", TO_CHAR("slotTime", 'HH24:MI') AS "slotTime",
+              status, COALESCE("mode", 'slot') AS "mode", "tokenNumber", "sessionLabel", "locationName", created_at, updated_at
        FROM "Slot"
        WHERE ${conditions.join(' AND ')}
        ORDER BY "bookingDate" ASC, "slotTime" ASC, id ASC`,
@@ -279,25 +283,37 @@ export async function addSlot(req, res) {
       });
     }
 
+    const { rows: existingRows } = await pool.query(
+      `SELECT TO_CHAR("bookingDate", 'YYYY-MM-DD') AS "bookingDate", TO_CHAR("slotTime", 'HH24:MI') AS "slotTime"
+       FROM "Slot"
+       WHERE "doctorId" = $1 AND "bookingDate" >= CURRENT_DATE AND status != 'blocked'`,
+      [doctorId]
+    );
+    const existingSet = new Set(existingRows.map(r => `${r.bookingDate}|${r.slotTime}`));
+
+    const toInsert = [];
     for (const slot of futureSlots) {
-      const { rows: duplicate } = await pool.query(
-        `SELECT id FROM "Slot"
-         WHERE "doctorId" = $1 AND "bookingDate" = $2 AND "slotTime" = $3 AND status != 'blocked'`,
-        [doctorId, slot.bookingDate, slot.slotTime]
-      );
-
-      if (duplicate.length > 0) {
+      const key = `${slot.bookingDate}|${slot.slotTime}`;
+      if (existingSet.has(key)) {
         skipped.push(slot);
-        continue;
+      } else {
+        existingSet.add(key);
+        toInsert.push(slot);
       }
+    }
 
+    if (toInsert.length > 0) {
+      const dates = toInsert.map(s => s.bookingDate);
+      const times = toInsert.map(s => s.slotTime);
       const { rows } = await pool.query(
         `INSERT INTO "Slot" ("doctorId", "bookingDate", "slotTime", status)
-         VALUES ($1, $2, $3, 'available')
-         RETURNING id, "userId", "doctorId", TO_CHAR("bookingDate", 'YYYY-MM-DD') AS "bookingDate", TO_CHAR("slotTime", 'HH24:MI') AS "slotTime", status, created_at, updated_at`,
-        [doctorId, slot.bookingDate, slot.slotTime]
+         SELECT $1, d::date, t::time, 'available'
+         FROM UNNEST($2::text[], $3::text[]) AS u(d, t)
+         RETURNING id, "userId", "doctorId", TO_CHAR("bookingDate", 'YYYY-MM-DD') AS "bookingDate", TO_CHAR("slotTime", 'HH24:MI') AS "slotTime",
+                   status, COALESCE("mode", 'slot') AS "mode", "tokenNumber", "sessionLabel", "locationName", created_at, updated_at`,
+        [doctorId, dates, times]
       );
-      inserted.push(rows[0]);
+      inserted.push(...rows);
     }
 
     res.status(201).json({

@@ -34,6 +34,17 @@ import {
   deleteSlotsByRange
 } from '../controllers/doctorSlotController.js';
 
+import {
+  getDoctorShifts,
+  saveDoctorShifts,
+  getDoctorLeaves,
+  addDoctorLeave,
+  removeDoctorLeave,
+  updateOpdStatus,
+  callNextPatient,
+  getDoctorLiveQueue
+} from '../controllers/opdScheduleController.js';
+
 import { getUserReport } from '../controllers/doctorReportController.js';
 
 // ── DOCTOR PROFILE CHANNELS ──
@@ -49,6 +60,16 @@ router.get('/slot/all', getAllSlots);
 router.post('/slot/publish', addSlot);
 router.delete('/slot', deleteSlotsByRange);
 router.delete('/slot/:id', deleteSlot);
+
+// ── STANDING SHIFTS, LEAVES & LIVE OPD QUEUE ──
+router.get('/shifts', getDoctorShifts);
+router.put('/shifts', saveDoctorShifts);
+router.get('/leaves', getDoctorLeaves);
+router.post('/leaves', addDoctorLeave);
+router.delete('/leaves/:leaveDate', removeDoctorLeave);
+router.patch('/opd/status', updateOpdStatus);
+router.post('/opd/next', callNextPatient);
+router.get('/opd/queue', getDoctorLiveQueue);
 
 
 // ── APPOINTMENTS / MEETINGS MANAGEMENT ──
