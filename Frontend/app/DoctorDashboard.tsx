@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,8 +15,10 @@ import {
 import { Ionicons, FontAwesome5, AntDesign, Feather, MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import API from '../apiClient';
+import { Image } from 'expo-image';
+import { WebView } from 'react-native-webview';
 import * as SecureStore from 'expo-secure-store';
+import API from '../apiClient';
 import {
   callNextPatient,
   getCurrentProfile,
@@ -26,6 +28,7 @@ import {
   updateDoctorOpdStatus,
 } from '../services/medirakshaApi';
 import { scheduleAppointmentReminders } from '../services/appointmentReminders';
+import { getDoctorSharedReportById, getPreviewType, getReportDataUri, PreviewType } from '../services/reportsApi';
 import { colors, gradients, radius, shadows, spacing } from '../constants/theme';
 
 type Appointment = {
@@ -75,22 +78,32 @@ export default function DoctorDashboard() {
   const [connectionNotice, setConnectionNotice] = useState('');
   const [liveQueue, setLiveQueue] = useState<any>(null);
   const [opdActionBusy, setOpdActionBusy] = useState(false);
+  const [reportPreview, setReportPreview] = useState<{ uri: string; type: PreviewType; title: string } | null>(null);
+  const refreshInFlight = useRef(false);
 
   const fetchData = useCallback(async () => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
     try {
-      setLoading(true);
-      const [profileRes, appRes, patientRes, reviewRes, queueRes] = await Promise.all([
+      const [profileResult, appointmentsResult, patientsResult, reviewsResult, queueResult] = await Promise.allSettled([
         getCurrentProfile('Doctor'),
-        getDoctorAppointments().catch(() => []),
-        getDoctorPatients().catch(() => []),
-        API.get('/doctor/reviews').catch(() => ({ data: { averageRating: 0, count: 0, reviews: [] } })),
-        getDoctorLiveQueue().catch(() => null),
+        getDoctorAppointments(),
+        getDoctorPatients(),
+        API.get('/doctor/reviews'),
+        getDoctorLiveQueue(),
       ]);
+      if (profileResult.status === 'rejected') throw profileResult.reason;
+      const profileRes = profileResult.value;
+      const cacheKey = `mediraksha_doctor_dashboard_${String(profileRes.id || profileRes._id || profileRes.email || 'current')}`;
+      const cachedRaw = await SecureStore.getItemAsync(cacheKey).catch(() => null);
+      const cached = cachedRaw ? JSON.parse(cachedRaw) : {};
+      const appList = appointmentsResult.status === 'fulfilled' ? appointmentsResult.value : cached.appointments || [];
+      const patientCount = patientsResult.status === 'fulfilled' ? patientsResult.value.length : Number(cached.patientsCount || patientsCount);
+      const reviewData = reviewsResult.status === 'fulfilled' ? reviewsResult.value.data : cached.reviews;
 
       setProfile(profileRes);
-      setLiveQueue(queueRes);
-      const appList = Array.isArray(appRes) ? appRes : [];
-      setAppointments(appList);
+      if (queueResult.status === 'fulfilled') setLiveQueue(queueResult.value);
+      setAppointments((previous) => appointmentsResult.status === 'fulfilled' ? appointmentsResult.value : cached.appointments || previous);
 
       await scheduleAppointmentReminders(
         appList
@@ -100,30 +113,77 @@ export default function DoctorDashboard() {
             patientName: appointment.patient?.name || appointment.patientName,
           })),
         'doctor'
-      );
+      ).catch(() => {});
 
-      setPatientsCount(Array.isArray(patientRes) ? patientRes.length : 0);
-      setReviews(reviewRes.data || { averageRating: 0, count: 0, reviews: [] });
-      setLastSyncedAt(new Date());
-      setConnectionNotice('');
+      setPatientsCount(patientCount);
+      setReviews(reviewData || { averageRating: 0, count: 0, reviews: [] });
+      const synced = appointmentsResult.status === 'fulfilled' && patientsResult.status === 'fulfilled' && reviewsResult.status === 'fulfilled' && queueResult.status === 'fulfilled';
+      if (synced) {
+        setLastSyncedAt(new Date());
+        setConnectionNotice('');
+      } else {
+        if (cached.syncedAt && !lastSyncedAt) setLastSyncedAt(new Date(cached.syncedAt));
+        setConnectionNotice('Some clinical information could not refresh. Showing the latest saved data where available.');
+      }
+      await SecureStore.setItemAsync(cacheKey, JSON.stringify({
+        profile: profileRes,
+        appointments: appList.slice(0, 5).map((a: any) => ({ id: a.id, _id: a._id, appointmentDate: a.appointmentDate, date: a.date, slotTime: a.slotTime, status: a.status, patientName: a.patient?.name || a.patientName })),
+        patientsCount: patientCount,
+        reviews: { averageRating: reviewData?.averageRating || 0, count: reviewData?.count || 0, reviews: [] },
+        syncedAt: synced ? new Date().toISOString() : cached.syncedAt,
+      })).catch((cacheError) => console.warn('Could not save doctor dashboard snapshot:', cacheError));
     } catch (error: any) {
       console.warn('Doctor Dashboard unavailable:', error?.response?.status || error?.message);
       if (error.response?.status === 401) {
         Alert.alert('Session expired', 'Please login again.');
         router.replace('/Login');
       } else {
-        setConnectionNotice('Showing cached clinical records. Pull to refresh when connection stabilizes.');
+        try {
+          const storedProfile = await SecureStore.getItemAsync('userProfile');
+          const profileFallback = storedProfile ? JSON.parse(storedProfile) : null;
+          const cacheKey = `mediraksha_doctor_dashboard_${String(profileFallback?.id || profileFallback?._id || profileFallback?.email || 'current')}`;
+          const cached = await SecureStore.getItemAsync(cacheKey);
+          if (cached) {
+            const snapshot = JSON.parse(cached);
+            setProfile(snapshot.profile || profileFallback);
+            setAppointments(Array.isArray(snapshot.appointments) ? snapshot.appointments : []);
+            setPatientsCount(Number(snapshot.patientsCount || 0));
+            setReviews(snapshot.reviews || { averageRating: 0, count: 0, reviews: [] });
+            setLiveQueue(snapshot.liveQueue || null);
+            if (snapshot.syncedAt) setLastSyncedAt(new Date(snapshot.syncedAt));
+          } else if (profileFallback) {
+            setProfile(profileFallback);
+          }
+        } catch (cacheError) {
+          console.warn('Could not restore saved doctor dashboard:', cacheError);
+        }
+        setConnectionNotice('Showing saved clinical data and checking for updates automatically.');
       }
     } finally {
+      refreshInFlight.current = false;
       setLoading(false);
     }
   }, [router]);
+
+  useEffect(() => {
+    SecureStore.getItemAsync('userProfile').then((stored) => {
+      if (!stored) return;
+      setProfile(JSON.parse(stored));
+      setLoading(false);
+    }).catch((error) => console.warn('Could not restore saved doctor profile:', error));
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       fetchData();
     }, [fetchData])
   );
+
+  useEffect(() => {
+    if (!connectionNotice) return;
+    const retry = setInterval(() => { fetchData(); }, 30000);
+    return () => clearInterval(retry);
+  }, [connectionNotice, fetchData]);
 
   const todayAppointments = useMemo(() => {
     const today = new Date().toDateString();
@@ -149,11 +209,15 @@ export default function DoctorDashboard() {
 
   const openReport = async (reportId: string) => {
     try {
-      const response = await API.get(`/user/report/${reportId}`);
-      const report = response.data?.data ?? response.data;
-      Alert.alert(report.title || 'Report', `${report.originalFileName || 'Medical report'}\n${report.category || 'Uncategorized'}`);
+      const report = await getDoctorSharedReportById(reportId);
+      if (!report.fileData) {
+        Alert.alert('Unable to Open Report', 'The shared report file data is missing.');
+        return;
+      }
+      const type = getPreviewType(report.mimeType, report.originalFileName);
+      setReportPreview({ uri: getReportDataUri(report), type, title: report.title || report.originalFileName });
     } catch (error: any) {
-      Alert.alert('Unable to Open Report', error.response?.data?.detail || 'The report is not shared with you.');
+      Alert.alert('Unable to Open Report', error.response?.data?.message || 'The report is not shared with you.');
     }
   };
 
@@ -660,6 +724,19 @@ export default function DoctorDashboard() {
           </View>
         </View>
       </Modal>
+      <Modal visible={!!reportPreview} animationType="slide" onRequestClose={() => setReportPreview(null)}>
+        <View style={styles.reportPreview}>
+          <View style={styles.reportPreviewHeader}>
+            <TouchableOpacity onPress={() => setReportPreview(null)} style={styles.reportBack}>
+              <Ionicons name="arrow-back" size={24} color="#fff" />
+            </TouchableOpacity>
+            <Text style={styles.reportPreviewTitle} numberOfLines={1}>{reportPreview?.title || 'Shared report'}</Text>
+          </View>
+          {reportPreview?.type === 'image' && <Image source={{ uri: reportPreview.uri }} style={styles.reportImage} contentFit="contain" />}
+          {reportPreview?.type === 'pdf' && <WebView source={{ uri: reportPreview.uri }} style={styles.reportWebView} originWhitelist={['*']} startInLoadingState />}
+          {reportPreview?.type === 'other' && <Text style={styles.reportUnavailable}>Preview unavailable for this file type.</Text>}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -768,6 +845,13 @@ const AppointmentCard = ({ item, completing, onOpenReport, onComplete }: any) =>
 };
 
 const styles = StyleSheet.create({
+  reportPreview: { flex: 1, backgroundColor: '#0F172A' },
+  reportPreviewHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: Platform.OS === 'ios' ? 58 : 38, paddingBottom: 14, paddingHorizontal: 16, backgroundColor: '#1E293B' },
+  reportBack: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
+  reportPreviewTitle: { flex: 1, fontSize: 16, fontWeight: 'bold', color: '#fff' },
+  reportImage: { flex: 1, width: '100%' },
+  reportWebView: { flex: 1, backgroundColor: '#0F172A' },
+  reportUnavailable: { color: '#fff', textAlign: 'center', marginTop: 40 },
   container: {
     flex: 1,
     backgroundColor: colors.background,

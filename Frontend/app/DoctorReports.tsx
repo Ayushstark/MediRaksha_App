@@ -18,7 +18,7 @@ import { EmptyState, ErrorState, LoadingState } from '../components/ui/AppUI';
 import { useToast } from '../components/ui/ToastProvider';
 import {
     getDoctorSharedReports,
-    getPatientReportById,
+    getDoctorSharedReportById,
     getPreviewType,
     getReportDataUri,
     MedicalReport,
@@ -58,7 +58,7 @@ export default function DoctorReports() {
     const openReport = async (report: MedicalReport) => {
         try {
             setSelectedReport(report);
-            const fullReport = await getPatientReportById(report.id);
+            const fullReport = await getDoctorSharedReportById(report.id);
             if (!fullReport.fileData) {
                 showToast({ type: 'error', message: 'Report file data is missing.' });
                 return;

@@ -533,19 +533,23 @@ export default function BookAppointment() {
     };
 
     const clientSideFilter = (dateStr: string) => {
-        const availability = rawDoctorMap[selectedDoctor?.id] || [];
-        if (!availability.length && passedAvailability.length) {
-            const filtered = passedAvailability
-                .filter((s: any) => (s.bookingDate || s.date) === dateStr)
+        const publishedSlots = selectedDoctor?.availableSlots?.length
+            ? selectedDoctor.availableSlots
+            : passedAvailability;
+        if (publishedSlots.length) {
+            const filtered = publishedSlots
+                .filter((s: any) => String(s.bookingDate || s.date || '').slice(0, 10) === dateStr)
                 .map((s: any) => ({
                     ...s,
                     _id: String(s.id || s._id), id: String(s.id || s._id),
                     time: s.time || s.slotTime, slotTime: s.slotTime || s.time,
-                    bookingDate: s.bookingDate || s.date, date: s.date || s.bookingDate,
+                    bookingDate: String(s.bookingDate || s.date || '').slice(0, 10),
+                    date: String(s.date || s.bookingDate || '').slice(0, 10),
                 }));
             setSlots(filtered);
             return;
         }
+        const availability = rawDoctorMap[selectedDoctor?.id] || [];
         const prefix = `${dateStr} | `;
         const filtered = availability
             .filter((e: string) => e.startsWith(prefix))

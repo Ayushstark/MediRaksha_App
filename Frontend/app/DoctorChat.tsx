@@ -11,7 +11,10 @@ import {
     KeyboardAvoidingView,
     Platform,
     ActivityIndicator,
+    Modal,
 } from 'react-native';
+import { Image } from 'expo-image';
+import { WebView } from 'react-native-webview';
 import * as DocumentPicker from 'expo-document-picker';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import API from '../apiClient';
@@ -24,6 +27,7 @@ export default function DoctorChat() {
     const [userId, setUserId] = useState('');
     const [loading, setLoading] = useState(true);
     const [sending, setSending] = useState(false);
+    const [previewFile, setPreviewFile] = useState<{ uri: string; mimeType: string; name: string } | null>(null);
 
     useEffect(() => {
         const fetchUserAndMessages = async () => {
@@ -101,11 +105,19 @@ export default function DoctorChat() {
         const contentParts = item.content.split('\n');
         const fileName = isFile ? contentParts[0] : '';
         const fileUrl = isFile ? contentParts[1] : '';
+        const openFile = () => {
+            if (fileUrl.startsWith('data:')) {
+                const mimeType = fileUrl.slice(5, fileUrl.indexOf(';')) || 'application/octet-stream';
+                setPreviewFile({ uri: fileUrl, mimeType, name: fileName.replace('📎 File: ', '') });
+            } else {
+                Linking.openURL(fileUrl).catch(() => Alert.alert('File unavailable', 'Could not open this shared file.'));
+            }
+        };
 
         return (
             <View style={[styles.message, isMine ? styles.mine : styles.theirs]}>
                 {isFile ? (
-                    <TouchableOpacity onPress={() => Linking.openURL(fileUrl)}>
+                    <TouchableOpacity onPress={openFile}>
                         <Text style={styles.fileText}>{fileName}</Text>
                         <Text style={styles.downloadText}>Tap to view</Text>
                     </TouchableOpacity>
@@ -167,6 +179,23 @@ export default function DoctorChat() {
                     )}
                 </TouchableOpacity>
             </View>
+            <Modal visible={!!previewFile} animationType="slide" onRequestClose={() => setPreviewFile(null)}>
+                <View style={styles.previewContainer}>
+                    <View style={styles.previewHeader}>
+                        <TouchableOpacity onPress={() => setPreviewFile(null)} style={styles.previewBack}>
+                            <Ionicons name="arrow-back" size={24} color="#fff" />
+                        </TouchableOpacity>
+                        <Text style={styles.previewTitle} numberOfLines={1}>{previewFile?.name || 'Shared file'}</Text>
+                    </View>
+                    {previewFile?.mimeType.startsWith('image/') ? (
+                        <Image source={{ uri: previewFile.uri }} style={styles.previewImage} contentFit="contain" />
+                    ) : previewFile?.mimeType === 'application/pdf' ? (
+                        <WebView source={{ uri: previewFile.uri }} style={styles.previewWebView} originWhitelist={['*']} startInLoadingState />
+                    ) : (
+                        <Text style={styles.previewUnavailable}>Preview unavailable for this file type.</Text>
+                    )}
+                </View>
+            </Modal>
         </KeyboardAvoidingView>
     );
 }
@@ -193,6 +222,13 @@ const styles = StyleSheet.create({
         fontSize: 12,
         color: '#666',
     },
+    previewContainer: { flex: 1, backgroundColor: '#0F172A' },
+    previewHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: Platform.OS === 'ios' ? 58 : 38, paddingBottom: 14, paddingHorizontal: 16, backgroundColor: '#1E293B' },
+    previewBack: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
+    previewTitle: { flex: 1, color: '#fff', fontSize: 16, fontWeight: 'bold' },
+    previewImage: { flex: 1, width: '100%' },
+    previewWebView: { flex: 1, backgroundColor: '#0F172A' },
+    previewUnavailable: { color: '#fff', textAlign: 'center', marginTop: 40 },
     listContent: {
         padding: 15,
     },

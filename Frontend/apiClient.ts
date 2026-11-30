@@ -6,7 +6,7 @@ let isLoggingOut = false;
 
 const apiClient = axios.create({
     baseURL: BACKEND_URL,
-    timeout: 65000,
+    timeout: /onrender\.com/i.test(BACKEND_URL) ? 45000 : 12000,
     headers: {
         'Content-Type': 'application/json',
     },
@@ -53,7 +53,8 @@ apiClient.interceptors.response.use(
         }
 
         // Handle Network Faults / Offline / Timeout with fallback to alternative backend URLs
-        if (error.message === 'Network Error' || error.code === 'ECONNABORTED' || error.code === 'ERR_NETWORK') {
+        const retryableServerFailure = [502, 503, 504].includes(error.response?.status);
+        if (error.message === 'Network Error' || error.code === 'ECONNABORTED' || error.code === 'ERR_NETWORK' || retryableServerFailure) {
             const method = String(config.method || 'get').toLowerCase();
             const canRetryOnAnotherBackend = ['get', 'head', 'options'].includes(method);
             if (!canRetryOnAnotherBackend) {
@@ -70,6 +71,7 @@ apiClient.interceptors.response.use(
                 return apiClient.request({
                     ...config,
                     baseURL: nextBaseUrl,
+                    timeout: /onrender\.com/i.test(nextBaseUrl) ? 45000 : 10000,
                     __attemptedBaseUrls: [...attemptedUrls, nextBaseUrl],
                 } as typeof config);
             }

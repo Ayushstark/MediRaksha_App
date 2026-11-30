@@ -13,6 +13,8 @@ import {
   confirmMeeting,
   getAllMeetings, 
   getMeetingById, 
+  getMeetingReports,
+  getMeetingReportById,
   deleteMeeting 
 } from '../controllers/doctorMeetingController.js';
 
@@ -45,7 +47,7 @@ import {
   getDoctorLiveQueue
 } from '../controllers/opdScheduleController.js';
 
-import { getUserReport } from '../controllers/doctorReportController.js';
+import { getUserReport, getDoctorSharedReportById } from '../controllers/doctorReportController.js';
 
 // ── DOCTOR PROFILE CHANNELS ──
 // Resolves to: /doctor/info/detail, /doctor/info/update, etc.
@@ -76,6 +78,8 @@ router.get('/opd/queue', getDoctorLiveQueue);
 // Resolves to: /doctor/meetings/all, /doctor/meetings/:id
 // Note: Hardcoded collection endpoints stay grouped safely above parameter routes
 router.get('/meetings/all', getAllMeetings);
+router.get('/meetings/:id/shared-records', getMeetingReports);
+router.get('/meetings/:id/shared-records/:reportId', getMeetingReportById);
 router.get('/meetings/:id/reports', getDoctorAppointmentReports);
 router.get('/meetings/:id/reports/:reportId', getDoctorAppointmentReportById);
 router.patch('/meetings/:id/confirm', confirmMeeting);
@@ -93,6 +97,7 @@ router.delete('/user/:id', removePatient);
 
 // report
 router.get('/userreport', getUserReport)
+router.get('/userreport/:id', getDoctorSharedReportById)
 
 
 export default router;

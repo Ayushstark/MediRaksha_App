@@ -234,6 +234,7 @@ export async function getDoctors(params?: {
   nearby?: boolean;
 }) {
   const byId = new Map<string, any>();
+  let skipSearchFallback = false;
   const addDoctors = (items: any) => {
     const doctors = Array.isArray(items) ? items : items ? [items] : [];
     doctors.map(normalizeDoctor).forEach((doctor) => {
@@ -269,6 +270,11 @@ export async function getDoctors(params?: {
         if (Array.isArray(data)) break;
       } catch (err) {
         console.warn(`Doctor fetch attempt ${attempt + 1} failed:`, err);
+        const status = (err as any)?.response?.status;
+        if (!status || status >= 500) {
+          skipSearchFallback = true;
+          break;
+        }
         if (attempt === 0) {
           // Wait briefly before retry (Render cold start)
           await new Promise(r => setTimeout(r, 2000));
@@ -278,6 +284,9 @@ export async function getDoctors(params?: {
   } catch (outerErr) {
     console.warn('Doctor fetch setup error:', outerErr);
   }
+
+  // Avoid a burst of secondary requests when the backend itself is unreachable.
+  if (skipSearchFallback) return [];
 
   // Fallback: gather doctors from search endpoints
   try {
@@ -409,6 +418,52 @@ export async function getDoctorPatients() {
   }
 
   return [...byId.values()].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+}
+
+export async function getDoctorPatientById(patientId: string) {
+  const response = await API.get(`/doctor/user/${encodeURIComponent(patientId)}`);
+  const data = response.data?.data ?? response.data ?? {};
+  const patient = normalizePatient(data.patient ?? data);
+  return {
+    ...patient,
+    appointments: data.appointmentHistory ?? patient.appointments ?? [],
+    totalAppointments: data.totalAppointments ?? 0,
+  };
+}
+
+export async function getDoctorAppointmentReports(appointmentId: string) {
+  const response = await API.get(`/doctor/meetings/${encodeURIComponent(appointmentId)}/reports`);
+  const rows = response.data?.data ?? response.data ?? [];
+  return Array.isArray(rows) ? rows : [];
+}
+
+export async function getDoctorAppointmentReportById(appointmentId: string, reportId: string) {
+  const response = await API.get(`/doctor/meetings/${encodeURIComponent(appointmentId)}/reports/${encodeURIComponent(reportId)}`);
+  const raw = response.data?.data ?? response.data ?? {};
+  return {
+    ...raw,
+    id: String(raw.id ?? raw._id ?? reportId),
+    fileData: raw.file_data ?? raw.fileData,
+    mimeType: raw.mime_type ?? raw.mimeType,
+    originalFileName: raw.file_name ?? raw.originalFileName ?? 'Appointment report',
+  };
+}
+
+export async function getDoctorAppointmentSharedReports(appointmentId: string) {
+  const response = await API.get(`/doctor/meetings/${encodeURIComponent(appointmentId)}/shared-records`);
+  const rows = response.data?.data ?? response.data ?? [];
+  return Array.isArray(rows) ? rows : [];
+}
+
+export async function getDoctorAppointmentSharedReportById(appointmentId: string, reportId: string) {
+  const response = await API.get(`/doctor/meetings/${encodeURIComponent(appointmentId)}/shared-records/${encodeURIComponent(reportId)}`);
+  const raw = response.data?.data ?? response.data ?? {};
+  return {
+    ...raw,
+    id: String(raw.id ?? raw._id ?? reportId),
+    fileData: raw.fileData ?? raw.file_data,
+    originalFileName: raw.originalFileName ?? raw.original_file_name ?? raw.title,
+  };
 }
 
 export async function getDoctorSlots(params?: { status?: string; fromDate?: string; toDate?: string }) {

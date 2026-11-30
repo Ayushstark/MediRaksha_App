@@ -119,6 +119,8 @@ export const getPreviewType = (mimeType?: string, originalFileName = ''): Previe
 export const getReportDataUri = (report: MedicalReport) =>
   `data:${report.mimeType || 'application/octet-stream'};base64,${report.fileData}`;
 
+const isLegacyEndpointUnavailable = (error: any) => [404, 405, 501].includes(error?.response?.status);
+
 export async function getPatientReports() {
   try {
     const response = await API.get('/user/records/all');
@@ -126,8 +128,8 @@ export async function getPatientReports() {
     if (Array.isArray(rows) && rows.length > 0) {
       return rows.map(normalizeReport);
     }
-  } catch (err) {
-    // fallback to legacy endpoint
+  } catch (err: any) {
+    if (!isLegacyEndpointUnavailable(err)) throw err;
   }
 
   const response = await API.get('/user/report/all');
@@ -139,8 +141,8 @@ export async function getPatientReportById(id: string) {
   try {
     const response = await API.get(`/user/records/${id}`);
     if (response.data?.data) return normalizeReport(response.data.data);
-  } catch (err) {
-    // fallback
+  } catch (err: any) {
+    if (!isLegacyEndpointUnavailable(err)) throw err;
   }
 
   const response = await API.get(`/user/report/${id}`);
@@ -191,7 +193,8 @@ export async function uploadPatientReport(payload: {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
     return normalizeReport(response.data?.data ?? response.data);
-  } catch (err) {
+  } catch (err: any) {
+    if (!isLegacyEndpointUnavailable(err)) throw err;
     const response = await API.post('/user/report/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
@@ -203,7 +206,8 @@ export async function deletePatientReport(id: string) {
   try {
     const response = await API.delete(`/user/records/${id}`);
     return response.data;
-  } catch {
+  } catch (error: any) {
+    if (!isLegacyEndpointUnavailable(error)) throw error;
     const response = await API.delete(`/user/report/${id}`);
     return response.data;
   }
@@ -228,6 +232,11 @@ export async function getDoctorSharedReports() {
   const response = await API.get('/doctor/userreport');
   const rows = response.data?.data ?? response.data ?? [];
   return Array.isArray(rows) ? rows.map(normalizeReport) : [];
+}
+
+export async function getDoctorSharedReportById(id: string) {
+  const response = await API.get(`/doctor/userreport/${encodeURIComponent(id)}`);
+  return normalizeReport(response.data?.data ?? response.data);
 }
 
 export async function getReportWorkspace(): Promise<{

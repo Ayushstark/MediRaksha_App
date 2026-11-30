@@ -44,3 +44,34 @@ export async function getUserReport(req, res) {
     });
   }
 }
+
+/** Return a report file only when it is shared with the authenticated doctor. */
+export async function getDoctorSharedReportById(req, res) {
+  try {
+    const doctorId = req.user.id;
+    const { id } = req.params;
+    const result = await pool.query(
+      `SELECT ${REPORT_METADATA_COLUMNS}, "fileData"
+       FROM "Report"
+       WHERE "id" = $1
+         AND "visibility" = 'doctor'
+         AND (
+           "doctorId" = $2 OR (
+             "doctorId" IS NULL AND EXISTS (
+               SELECT 1 FROM "Appointment" a
+               WHERE a."userId" = "Report"."userId" AND a."doctorId" = $2
+             )
+           )
+         )
+       LIMIT 1`,
+      [id, doctorId]
+    );
+    if (!result.rows.length) {
+      return res.status(404).json({ success: false, message: 'Shared report not found.' });
+    }
+    return res.status(200).json({ success: true, data: result.rows[0] });
+  } catch (err) {
+    console.error('Error fetching doctor shared report:', err);
+    return res.status(500).json({ success: false, message: 'Unable to load shared report.' });
+  }
+}

@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Linking,
   Modal,
   Platform,
+  RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -13,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as SecureStore from 'expo-secure-store';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { AntDesign, Feather, FontAwesome5, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import API from '../apiClient';
@@ -37,44 +39,101 @@ export default function PatientDashboard() {
   const [appointments, setAppointments] = useState<any[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [connectionNotice, setConnectionNotice] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshInFlight = useRef(false);
 
   const fetchData = useCallback(async () => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
     try {
-      setLoading(true);
       const profileData = await getCurrentProfile('Patient');
       setProfile(profileData);
-
-      const appRes = await getPatientAppointments().catch(() => []);
-      await scheduleAppointmentReminders(
-        appRes.filter((appointment: any) => !['cancelled', 'completed'].includes(appointment.status)),
-        'patient'
-      );
+      const cacheKey = `mediraksha_patient_dashboard_${String(profileData.id || profileData._id || profileData.email || 'current')}`;
+      const cachedRaw = await SecureStore.getItemAsync(cacheKey).catch(() => null);
+      const cached = cachedRaw ? JSON.parse(cachedRaw) : {};
+      const [appointmentsResult, activitiesResult] = await Promise.allSettled([
+        getPatientAppointments(),
+        API.get('/activities'),
+      ]);
+      const appRes = appointmentsResult.status === 'fulfilled' ? appointmentsResult.value : cached.appointments || appointments;
+      const activityRows = activitiesResult.status === 'fulfilled' ? activitiesResult.value.data?.data ?? [] : null;
       setAppointments(appRes);
-
-      const activityRes = await API.get('/activities').catch(() => ({ data: { data: [] } }));
-      const activityRows = activityRes.data?.data ?? [];
-      setActivities(Array.isArray(activityRows) ? activityRows.map((item: any) => item.description) : []);
+      if (activitiesResult.status === 'fulfilled') {
+        setActivities(Array.isArray(activityRows) ? activityRows.map((item: any) => item.description) : []);
+      } else if (Array.isArray(cached.activities)) {
+        setActivities(cached.activities);
+      }
+      if (appointmentsResult.status === 'fulfilled') {
+        await scheduleAppointmentReminders(
+          appRes.filter((appointment: any) => !['cancelled', 'completed'].includes(appointment.status)),
+          'patient'
+        ).catch(() => {});
+      }
       setTip('Small steps count: drink water, take medicines on time, and keep your next appointment visible.');
-      setLastSyncedAt(new Date());
-      setConnectionNotice('');
+      const synced = appointmentsResult.status === 'fulfilled' && activitiesResult.status === 'fulfilled';
+      if (synced) {
+        setLastSyncedAt(new Date());
+        setConnectionNotice('');
+      } else {
+        if (cached.syncedAt && !lastSyncedAt) setLastSyncedAt(new Date(cached.syncedAt));
+        setConnectionNotice('Some information could not refresh. Showing the latest saved data where available.');
+      }
+      await SecureStore.setItemAsync(cacheKey, JSON.stringify({
+        profile: profileData,
+        appointments: appRes.slice(0, 5).map((a: any) => ({ id: a.id, appointmentDate: a.appointmentDate, date: a.date, slotTime: a.slotTime, status: a.status, doctorName: a.doctorName })),
+        activities: activitiesResult.status === 'fulfilled' && Array.isArray(activityRows) ? activityRows.slice(0, 5).map((item: any) => item.description) : cached.activities || [],
+        syncedAt: synced ? new Date().toISOString() : cached.syncedAt,
+      })).catch((cacheError) => console.warn('Could not save patient dashboard snapshot:', cacheError));
     } catch (error: any) {
       console.warn('Dashboard unavailable:', error?.response?.status || error?.message);
       if (error.response?.status === 401) {
         Alert.alert('Session expired', 'Please login again.');
         router.replace('/Login');
       } else {
-        setConnectionNotice('Weak network: showing the latest saved view. Pull fresh data when the connection improves.');
+        try {
+          const storedProfile = await SecureStore.getItemAsync('userProfile');
+          const profileFallback = storedProfile ? JSON.parse(storedProfile) : null;
+          const cacheKey = `mediraksha_patient_dashboard_${String(profileFallback?.id || profileFallback?._id || profileFallback?.email || 'current')}`;
+          const cached = await SecureStore.getItemAsync(cacheKey);
+          if (cached) {
+            const snapshot = JSON.parse(cached);
+            setProfile(snapshot.profile || profileFallback);
+            setAppointments(Array.isArray(snapshot.appointments) ? snapshot.appointments : []);
+            setActivities(Array.isArray(snapshot.activities) ? snapshot.activities : []);
+            if (snapshot.syncedAt) setLastSyncedAt(new Date(snapshot.syncedAt));
+          } else if (profileFallback) {
+            setProfile(profileFallback);
+          }
+        } catch (cacheError) {
+          console.warn('Could not restore saved patient dashboard:', cacheError);
+        }
+        setConnectionNotice('Weak network: showing the latest saved view and checking for updates automatically.');
       }
     } finally {
+      refreshInFlight.current = false;
       setLoading(false);
     }
   }, [router]);
+
+  useEffect(() => {
+    SecureStore.getItemAsync('userProfile').then((stored) => {
+      if (!stored) return;
+      setProfile(JSON.parse(stored));
+      setLoading(false);
+    }).catch((error) => console.warn('Could not restore saved patient profile:', error));
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       fetchData();
     }, [fetchData])
   );
+
+  useEffect(() => {
+    if (!connectionNotice) return;
+    const retry = setInterval(() => { fetchData(); }, 30000);
+    return () => clearInterval(retry);
+  }, [connectionNotice, fetchData]);
 
   const upcomingAppointments = useMemo(() => {
     const today = new Date();
@@ -208,7 +267,11 @@ export default function PatientDashboard() {
 
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.contentContainer}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchData().finally(() => setRefreshing(false)); }} tintColor="#1A237E" />}
+      >
         <LinearGradient colors={['#1A237E', '#3762F0']} style={styles.hero}>
           <View style={styles.topBar}>
             <TouchableOpacity style={styles.menuButton} onPress={() => setDrawerOpen(true)}>

@@ -19,11 +19,11 @@ const getBackendUrls = () => {
         host ? `http://${host}:8000/api` : undefined,
         Platform.OS === 'android' ? 'http://10.0.2.2:3000/api' : undefined,
         Platform.OS === 'android' ? 'http://10.0.2.2:8000/api' : undefined,
-        'http://127.0.0.1:3000/api',
-        'http://localhost:3000/api',
-        'http://127.0.0.1:8000/api',
-        'http://localhost:8000/api',
         'https://mediraksha-app-latest.onrender.com/api',
+        Platform.OS === 'web' ? 'http://127.0.0.1:3000/api' : undefined,
+        Platform.OS === 'web' ? 'http://localhost:3000/api' : undefined,
+        Platform.OS === 'web' ? 'http://127.0.0.1:8000/api' : undefined,
+        Platform.OS === 'web' ? 'http://localhost:8000/api' : undefined,
     ].filter(Boolean) as string[];
 
     return [...new Set(urls)];
