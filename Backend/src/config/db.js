@@ -11,8 +11,21 @@ if (dns && typeof dns.setDefaultResultOrder === 'function') {
 
 const { Pool } = pkg;
 
-const dbUrl = process.env.DB_URL || '';
-const isLocalhost = !dbUrl || dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') || dbUrl.includes('database');
+const rawDbUrl = (process.env.DB_URL || '').trim();
+const isLocalhost = !rawDbUrl || rawDbUrl.includes('localhost') || rawDbUrl.includes('127.0.0.1') || rawDbUrl.includes('database');
+
+// pg v8+ treats ?sslmode=require in connectionString as verify-full and overrides ssl.rejectUnauthorized: false.
+// Strip sslmode from the URL for cloud DBs (e.g. Aiven) so ssl: { rejectUnauthorized: false } is respected.
+let dbUrl = rawDbUrl;
+if (rawDbUrl && !isLocalhost) {
+  try {
+    const parsed = new URL(rawDbUrl);
+    parsed.searchParams.delete('sslmode');
+    dbUrl = parsed.toString();
+  } catch {
+    dbUrl = rawDbUrl.replace(/([?&])sslmode=[^&]*(&|$)/i, (_m, p1, p2) => (p2 ? p1 : '')).replace(/[?&]$/, '');
+  }
+}
 
 const pool = new Pool({
   connectionString: dbUrl || 'postgres://postgres:postgres@localhost:5432/mediraksha',
