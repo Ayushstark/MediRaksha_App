@@ -10,6 +10,7 @@ import {
   Platform,
   TextInput,
   Modal,
+  StatusBar,
 } from 'react-native';
 import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -577,8 +578,8 @@ export default function AddAvailability() {
           <Ionicons name="arrow-back" size={24} color="#1A237E" />
         </TouchableOpacity>
         <View style={styles.headerTitleWrap}>
-          <Text style={styles.headerTitle}>Publish Slots</Text>
-          <Text style={styles.headerSubtitle}>Configure your schedule & generate slots</Text>
+          <Text style={styles.headerTitle}>Schedule & Slots</Text>
+          <Text style={styles.headerSubtitle}>Standing shifts, token capacity & slot controls</Text>
         </View>
         <TouchableOpacity onPress={fetchSlots} style={styles.headerIconBtn} accessibilityLabel="Refresh slots">
           <Ionicons name="reload" size={18} color="#1A237E" />
@@ -1317,7 +1318,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'ios' ? 50 : 40,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 12 : Platform.OS === 'ios' ? 52 : 20,
     paddingBottom: 16,
     backgroundColor: '#fff',
     borderBottomWidth: 1,

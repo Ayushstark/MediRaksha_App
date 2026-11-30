@@ -187,9 +187,11 @@ export default function BookAppointment() {
             } catch { /* ignore */ }
         }
         if (!doctorId && !doctorName) return;
+        // Strip "Dr." prefix for flexible matching (DB may store name with or without it)
+        const stripHonorific = (s: string) => s.replace(/^(dr|mr|ms|mrs|prof)\.?\s+/i, '').toLowerCase().trim();
         const found = allDoctors.find(d =>
             (doctorId && String(d.id) === String(doctorId)) ||
-            (doctorName && String(d.name).toLowerCase() === String(doctorName).toLowerCase())
+            (doctorName && stripHonorific(String(d.name)) === stripHonorific(String(doctorName)))
         );
         if (found) {
             setSelectedDoctor({
@@ -266,11 +268,19 @@ export default function BookAppointment() {
         }
 
         if (searchQuery.trim()) {
-            const tokens = searchQuery.trim().toLowerCase().split(/\s+/);
-            list = list.filter(doc => {
-                const hay = `${doc.name} ${doc.specialty} ${doc.hospitalName} ${doc.address}`.toLowerCase();
-                return tokens.every(t => hay.includes(t));
-            });
+            // Normalize punctuation (e.g. "Dr.Kanhaiya" -> "dr kanhaiya") and strip honorifics
+            // so searching "Dr. Kanhaiya Lal" or "Dr.Kanhaiya" finds "Kanhaiya Lal" and vice versa.
+            const normalizedQuery = searchQuery.trim().toLowerCase().replace(/\./g, ' ');
+            const rawTokens = normalizedQuery.split(/\s+/).filter(Boolean);
+            const honorifics = new Set(['dr', 'mr', 'ms', 'mrs', 'prof']);
+            const tokens = rawTokens.filter(t => !honorifics.has(t));
+            if (tokens.length > 0) {
+                list = list.filter(doc => {
+                    const name = String(doc.name || '').toLowerCase().replace(/\./g, ' ');
+                    const hay = `${name} dr ${name} ${String(doc.specialty || '').toLowerCase()} ${String(doc.hospitalName || '').toLowerCase()} ${String(doc.address || '').toLowerCase()}`;
+                    return tokens.every(t => hay.includes(t));
+                });
+            }
         }
 
         list.sort((a, b) => {
@@ -287,9 +297,14 @@ export default function BookAppointment() {
     // Quick search preview on Step 1
     const quickSearchMatches = useMemo(() => {
         if (!searchQuery.trim()) return [];
-        const tokens = searchQuery.trim().toLowerCase().split(/\s+/);
+        const normalizedQuery = searchQuery.trim().toLowerCase().replace(/\./g, ' ');
+        const rawTokens = normalizedQuery.split(/\s+/).filter(Boolean);
+        const honorifics = new Set(['dr', 'mr', 'ms', 'mrs', 'prof']);
+        const tokens = rawTokens.filter(t => !honorifics.has(t));
+        if (tokens.length === 0) return allDoctors;
         return allDoctors.filter(doc => {
-            const hay = `${doc.name} ${doc.specialty} ${doc.hospitalName} ${doc.address}`.toLowerCase();
+            const name = String(doc.name || '').toLowerCase().replace(/\./g, ' ');
+            const hay = `${name} dr ${name} ${String(doc.specialty || '').toLowerCase()} ${String(doc.hospitalName || '').toLowerCase()} ${String(doc.address || '').toLowerCase()}`;
             return tokens.every(t => hay.includes(t));
         });
     }, [allDoctors, searchQuery]);

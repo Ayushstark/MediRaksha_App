@@ -482,20 +482,20 @@ export default function DoctorDashboard() {
           </View>
           <View style={styles.actionGrid}>
             <ActionCard
-              title="Weekly Slots"
-              subtitle="Publish recurring schedule"
-              icon="calendar-plus"
+              title="Schedule & Slots"
+              subtitle="Shifts, tokens & timings"
+              icon="calendar-alt"
               iconColor="#0F766E"
               bgColor="#F0FDFA"
               onPress={() => router.push('/AddAvailability')}
             />
             <ActionCard
-              title="Manage Slots"
-              subtitle="Modify or cancel timings"
-              icon="calendar-times"
+              title="Requests"
+              subtitle="Pending appointments"
+              icon="calendar-check"
               iconColor="#B45309"
               bgColor="#FFFBEB"
-              onPress={() => router.push('/AddAvailability')}
+              onPress={() => router.push('/MeetingRequests')}
             />
             <ActionCard
               title="My Patients"
@@ -535,8 +535,8 @@ export default function DoctorDashboard() {
                 Published slots and upcoming visits booked by patients will appear here.
               </Text>
               <TouchableOpacity style={styles.emptyCardBtn} onPress={() => router.push('/AddAvailability')}>
-                <Ionicons name="add-circle-outline" size={16} color="#fff" />
-                <Text style={styles.emptyCardBtnText}>Publish New Slots</Text>
+                <Ionicons name="calendar-outline" size={16} color="#fff" />
+                <Text style={styles.emptyCardBtnText}>Set Schedule / Slots</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -617,14 +617,6 @@ export default function DoctorDashboard() {
           </TouchableOpacity>
         </View>
       </ScrollView>
-
-      {/* BOTTOM FEATURE BAR */}
-      <View style={styles.featureBar}>
-        <FooterTab icon="home" label="Home" active onPress={() => {}} />
-        <FooterTab icon="users" label="Patients" onPress={() => router.push('/MyPatients')} />
-        <FooterTab icon="calendar-check" label="Visits" onPress={() => router.push('/MeetingRequests')} />
-        <FooterTab icon="clock" label="Slots" onPress={() => router.push('/AddAvailability')} />
-      </View>
 
       {/* DRAWER MODAL */}
       <Modal visible={drawerOpen} transparent animationType="fade" onRequestClose={() => setDrawerOpen(false)}>
@@ -775,16 +767,6 @@ const AppointmentCard = ({ item, completing, onOpenReport, onComplete }: any) =>
   );
 };
 
-const FooterTab = ({ icon, label, onPress, active }: any) => (
-  <TouchableOpacity style={styles.footerTab} onPress={onPress} activeOpacity={0.75}>
-    <FontAwesome5 name={icon} size={17} color={active ? '#fff' : 'rgba(255,255,255,0.55)'} />
-    <Text style={[styles.footerTabLabel, { color: active ? '#fff' : 'rgba(255,255,255,0.55)' }]}>
-      {label}
-    </Text>
-    {active ? <View style={styles.activeDot} /> : null}
-  </TouchableOpacity>
-);
-
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -803,7 +785,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   scrollContent: {
-    paddingBottom: 90,
+    paddingBottom: spacing.xl,
   },
   hero: {
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 12 : 16,
@@ -1383,36 +1365,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(245, 158, 11, 0.15)',
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  featureBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: '#1A237E',
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 22 : 12,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    ...shadows.card,
-  },
-  footerTab: {
-    alignItems: 'center',
-    minWidth: 54,
-  },
-  footerTabLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    marginTop: 3,
-  },
-  activeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#fff',
-    marginTop: 2,
   },
   drawerOverlay: {
     flex: 1,

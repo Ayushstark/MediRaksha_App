@@ -1,0 +1,11 @@
+node_modules
+.env
+.env.*
+!.env.example
+ddxplus-bert-model
+ML_Model
+venv
+test
+*.py
+*.bat
+*.ps1

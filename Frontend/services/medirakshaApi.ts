@@ -252,26 +252,41 @@ export async function getDoctors(params?: {
     if (params?.search) queryParams.q = params.search;
     if (params?.nearby) queryParams.nearby = 'true';
 
-    const allRes = await API.get('/user/doctor/all', { params: queryParams });
-    const data = allRes.data?.data ?? allRes.data;
-    if (Array.isArray(data) && data.length > 0) {
-      return data.map((doc: any) => ({
-        ...normalizeDoctor(doc),
-        availableSlots: Array.isArray(doc.availableSlots)
-          ? filterUpcomingSlots(doc.availableSlots.map(normalizeSlot))
-          : [],
-      }));
+    // Try the primary endpoint (with one retry for Render.com cold-start timeouts)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const allRes = await API.get('/user/doctor/all', { params: queryParams });
+        const data = allRes.data?.data ?? allRes.data;
+        if (Array.isArray(data) && data.length > 0) {
+          return data.map((doc: any) => ({
+            ...normalizeDoctor(doc),
+            availableSlots: Array.isArray(doc.availableSlots)
+              ? filterUpcomingSlots(doc.availableSlots.map(normalizeSlot))
+              : [],
+          }));
+        }
+        // If we got a valid but empty response, don't retry — break to fallback
+        if (Array.isArray(data)) break;
+      } catch (err) {
+        console.warn(`Doctor fetch attempt ${attempt + 1} failed:`, err);
+        if (attempt === 0) {
+          // Wait briefly before retry (Render cold start)
+          await new Promise(r => setTimeout(r, 2000));
+        }
+      }
     }
-  } catch (err) {
-    console.warn('Direct doctor fetch failed, falling back:', err);
+  } catch (outerErr) {
+    console.warn('Doctor fetch setup error:', outerErr);
   }
 
+  // Fallback: gather doctors from search endpoints
   try {
     const myDoctor = await API.get('/user/doctor/my');
     addDoctors(myDoctor.data?.data ?? myDoctor.data);
   } catch (error: any) {}
 
-  const searchTerms = ['a', 'e', 'i', 'o', 'u', 'r', 's', 'dr'];
+  // Use 2+ character terms so legacy /user/doctor/search/:name validation (min 2 chars) never rejects them
+  const searchTerms = ['dr', 'ka', 'ra', 'sa', 'ma', 'an', 'in', 'ar', 'al', 'sh', 'pa', 'vi', 'pr', 'su', 'de', 'na', 'si', 'ca', 'ge', 'pe', 'ne', 'or'];
   const responses = await Promise.allSettled(
     searchTerms.map(term => API.get(`/user/doctor/search/${encodeURIComponent(term)}`))
   );

@@ -173,3 +173,38 @@ Run `Backend/src/migrations/opd_live_queue_migration.sql` (also applied idempote
 - **`app/AddAvailability.tsx`**: Added `10/15/20 min` durations and a **Standing OPD** tab for configuring split Morning/Evening shifts (`Slot` vs `Token` mode, multi-hospital `locationName`) and marking leave days.
 - **`app/BookAppointment.tsx`**: Step 3 displays `#Token • ~Time` badges for token-mode slots.
 - **`app/UpcomingAppointments.tsx`**: Added 18-second active-app polling on appointment day showing a live queue tracker banner (`Now Serving Token #X`, `Patients Ahead`, `Est. Wait`, and Ward-Round Pause / Delay alerts) + quiet Expo push token registration.
+
+---
+
+## 9. Doctor Dashboard Slot & Availability Action Consolidation
+
+| Field | Detail |
+|-------|--------|
+| **Date** | 2026-11-29 |
+| **Origin** | `DoctorDashboard.tsx` contained redundant entry points ("Weekly Slots" and "Manage Slots" tiles, plus "Publish New Slots" in the empty state), which all pointed to the same underlying scheduling screen (`/AddAvailability`). Additionally, the bottom navigation bar (`Home`, `Patients`, `Visits`, `Slots`) completely duplicated actions already accessible via Quick Action tiles and the slide-out navigation drawer. |
+| **What changed** | 1. Consolidated the redundant tiles into a single **"Schedule & Slots"** tile (`title: "Schedule & Slots"`, `subtitle: "Shifts, tokens & timings"`) and paired it with **"Requests"** (`/MeetingRequests`) to give the doctor quick access to appointment approvals.<br>2. Updated the empty state button to **"Set Schedule / Slots"**.<br>3. Renamed the header in `AddAvailability.tsx` from *"Publish Slots"* to **"Schedule & Slots"** (`"Standing shifts, token capacity & slot controls"`).<br>4. Removed the bottom footer tab bar (`featureBar` with `FooterTab` components: Home, Patients, Visits, Slots) and reclaimed bottom padding on the main scroll view, giving the screen a cleaner, un-cluttered native dashboard layout. |
+| **Technology** | React Native, Expo Router, React Native StyleSheet |
+| **Connection** | `Frontend/app/DoctorDashboard.tsx` → `Frontend/app/AddAvailability.tsx` & `Frontend/app/MeetingRequests.tsx`. |
+
+
+
+## 10. Doctor Visibility Fix — Honorific-Aware Search & Cold-Start Retry
+
+| Field | Detail |
+|-------|--------|
+| **Date** | 2026-11-30 |
+| **Origin** | Patients searching "Dr. Kanhaiya Lal" in the Book Appointment screen (Step 2) saw "0 doctors found" even though the doctor profile existed in the database and had published slots. The root cause was twofold: (1) the frontend search tokenized the query by whitespace and required **every** token to match — the token `"dr."` failed against a DB-stored name `"Kanhaiya Lal"` (without prefix), and (2) the primary `/user/doctor/all` API call had no retry, so Render.com cold-start timeouts silently fell through to a less reliable fallback that could also miss doctors. |
+| **What changed** | **Frontend — `BookAppointment.tsx`:**<br>1. `filteredDoctorList` search now strips common honorific tokens (`Dr.`, `Mr.`, `Ms.`, `Mrs.`, `Prof.`) before matching, and augments the haystack with `"dr. <name>"` so queries work regardless of whether the prefix is stored.<br>2. `quickSearchMatches` (Step 1 preview) uses the same honorific-aware logic.<br>3. Direct-doctor `useEffect` match (for navigation from DoctorDetails) now strips honorifics from both the passed name and the stored name before comparing.<br><br>**Frontend — `services/medirakshaApi.ts` (`getDoctors`):**<br>4. The primary `/user/doctor/all` call now retries once (with a 2-second delay) before falling through to the search-term fallback, handling Render.com cold starts gracefully.<br><br>**Backend — `controllers/userDoctorController.js`:**<br>5. `getAllDoctors` strips `Dr./Mr./Ms./Mrs./Prof.` prefix from the `q` search parameter before building the SQL `ILIKE` clause.<br>6. `getDoctorByName` strips the same honorific prefix from the `:name` route parameter. |
+| **Technology** | TypeScript, React Native `useMemo`, PostgreSQL `ILIKE`, Axios retry pattern |
+| **Connection** | `Frontend/app/BookAppointment.tsx` → `Frontend/services/medirakshaApi.ts` (`getDoctors`) → `Backend/src/controllers/userDoctorController.js` (`getAllDoctors`, `getDoctorByName`). Generic fix — applies to **all** doctors and patients, no hardcoding. |
+
+
+## 11. Doctor Fetch 500 Fix & Live Emergency SOS Backend
+
+| Field | Detail |
+|-------|--------|
+| **Date** | 2026-11-30 |
+| **Origin** | 1. `GET /api/user/doctor/all` returned HTTP 500 on both attempts, forcing `getDoctors()` into a search fallback whose 1-character queries (`'a'`, `'e'`, etc.) were rejected with HTTP 400 (`Name must be at least 2 characters`), leaving only `'dr'` results and missing doctors stored without `'Dr.'`.<br>2. Pressing *"Send SOS with my location"* in `SOS.tsx` returned 404 (*"The emergency service is not live on the configured backend"*) because `/api/emergency/create` was not implemented on the backend. |
+| **What changed** | **Backend — `controllers/userDoctorController.js`:**<br>1. Decoupled `getAllDoctors` into a safe `"Doctor"` query plus a `try/catch`-guarded `"Slot"` query using safe `::date` / `LEFT(::text, 5)` casts so legacy slot rows never cause a 500.<br>2. Lowered `getDoctorByName` minimum query length to 1 character.<br><br>**Frontend — `app/BookAppointment.tsx` & `services/medirakshaApi.ts`:**<br>3. Normalized dots before tokenizing search queries so `"Dr.Kanhaiya"` (no space) also matches `"Kanhaiya Lal"`.<br>4. Updated `getDoctors()` fallback `searchTerms` to 2-character substrings (`'dr'`, `'ka'`, `'ra'`, etc.) so fallback works against both old and new backends.<br><br>**Backend — Emergency SOS (`emergencyController.js`, `emergencyRoutes.js`, `server.js`, `seed.js`):**<br>5. Added `"Emergency"` table to `seed.js` (plus lazy `ensureEmergencyTable()`).<br>6. Implemented `POST /api/emergency/create`, `GET /api/emergency/my`, `GET /api/emergency/verify/:token`, and `PATCH /api/emergency/:emergencyId/resolve` returning `emergency_id`, `emergency_token`, `token_expires_at`, `qr_payload` (with GPS, Maps URL, blood group, allergies, and emergency contact), and `family_notifications_queued`. |
+| **Technology** | Node.js, Express, PostgreSQL, Crypto, TypeScript |
+| **Connection** | `Frontend/app/SOS.tsx` → `Frontend/services/emergencyApi.ts` → `Backend/src/routes/emergencyRoutes.js` → `Backend/src/controllers/emergencyController.js`; `Frontend/app/BookAppointment.tsx` → `Frontend/services/medirakshaApi.ts` → `Backend/src/controllers/userDoctorController.js`. |

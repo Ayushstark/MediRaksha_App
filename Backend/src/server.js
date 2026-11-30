@@ -19,6 +19,7 @@ import diseaseRoutes from './routes/diseaseRoutes.js';
 import hospitalIntelligenceRoutes from './routes/hospitalIntelligenceRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';
 import mobileRoutes from './routes/mobileRoutes.js';
+import emergencyRoutes from './routes/emergencyRoutes.js';
 import authVerify, { doctorVerify, userVerify } from './middlewares/authVerify.js';
 
 dotenv.config();
@@ -26,6 +27,9 @@ dotenv.config();
 const app = express();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Trust Vercel / reverse-proxy X-Forwarded-For headers for rate limiting
+app.set('trust proxy', 1);
 
 // Security: Disable X-Powered-By header
 app.disable('x-powered-by');
@@ -64,10 +68,16 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
 
 // Security: CORS Configuration with allowed origins
+const envOrigins = (process.env.FRONTEND_URL || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 const allowedOrigins = [
-  process.env.FRONTEND_URL,
+  ...envOrigins,
   'http://localhost:5173',
   'http://localhost:3000',
+  'http://localhost:8081',
   'http://127.0.0.1:5173',
 ].filter(Boolean);
 
@@ -124,6 +134,16 @@ app.get('/api', (_req, res) => {
   });
 });
 
+// Initialize database connection & schema seeding once (awaited on Vercel cold starts)
+const dbInitPromise = connectDB().catch((err) => {
+  console.error('Failed to connect to the database:', err);
+});
+
+app.use('/api', async (_req, _res, next) => {
+  await dbInitPromise;
+  next();
+});
+
 // Mount Routes with appropriate security guards and rate limiters
 app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/user', apiLimiter, authVerify, userVerify, userRoutes);
@@ -132,6 +152,7 @@ app.use('/api/hospital', apiLimiter, hospitalRoutes);
 app.use('/api/disease', apiLimiter, diseaseRoutes);
 app.use('/api/hospitals', apiLimiter, hospitalIntelligenceRoutes);
 app.use('/api/reviews', apiLimiter, reviewRoutes);
+app.use('/api/emergency', apiLimiter, emergencyRoutes);
 app.use('/api', apiLimiter, mobileRoutes);
 
 // Static frontend serving
@@ -173,17 +194,15 @@ app.use((err, _req, res, _next) => {
   });
 });
 
-// Start server after connecting to database
-connectDB()
-  .then(() => {
+// Start server after connecting to database (skip app.listen in Vercel serverless runtime)
+if (!process.env.VERCEL) {
+  dbInitPromise.then(() => {
     const PORT = process.env.PORT || 8000;
     app.listen(PORT, () => {
       console.log(`Server is running on http://localhost:${PORT}`);
       console.log(`Health check ready at http://localhost:${PORT}/health`);
     });
-  })
-  .catch((err) => {
-    console.error('Failed to connect to the database:', err);
   });
+}
 
 export default app;

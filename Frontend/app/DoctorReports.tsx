@@ -3,6 +3,7 @@ import {
     Modal,
     Platform,
     ScrollView,
+    StatusBar,
     StyleSheet,
     Text,
     TextInput,
@@ -179,7 +180,15 @@ export default function DoctorReports() {
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: '#F8F9FF' },
-    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 15, paddingTop: Platform.OS === 'ios' ? 50 : 20, backgroundColor: '#fff', elevation: 2 },
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 20,
+        paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 12 : Platform.OS === 'ios' ? 52 : 20,
+        paddingBottom: 15,
+        backgroundColor: '#fff',
+        elevation: 2,
+    },
     backBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
     rightBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
     headerTitleContainer: { flex: 1, alignItems: 'center' },

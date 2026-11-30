@@ -42,7 +42,7 @@ const connectDB = async () => {
     }
   } catch (err) {
     console.error('Error connecting to PostgreSQL database:', err.message);
-    if (process.env.NODE_ENV === 'production') {
+    if (process.env.NODE_ENV === 'production' && !process.env.VERCEL) {
       setTimeout(() => {
         process.exit(1);
       }, 1000);

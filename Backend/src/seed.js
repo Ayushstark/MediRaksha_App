@@ -154,6 +154,26 @@ export default async function seed() {
             CREATE INDEX IF NOT EXISTS idx_appt_doc_date_status ON "Appointment" ("doctorId", "appointmentDate", "status");
             CREATE INDEX IF NOT EXISTS idx_shift_doc_active ON "DoctorShift" ("doctorId", "isActive");
 
+            -- Emergency SOS Table
+            CREATE TABLE IF NOT EXISTS "Emergency" (
+                "id" SERIAL PRIMARY KEY,
+                "emergencyId" VARCHAR UNIQUE NOT NULL,
+                "userId" INTEGER NOT NULL,
+                "userRole" VARCHAR DEFAULT 'user',
+                "latitude" NUMERIC(10, 7) NOT NULL,
+                "longitude" NUMERIC(10, 7) NOT NULL,
+                "locationAccuracy" NUMERIC(8, 2),
+                "emergencyToken" VARCHAR UNIQUE NOT NULL,
+                "tokenExpiresAt" TIMESTAMP NOT NULL,
+                "qrPayload" TEXT NOT NULL,
+                "status" VARCHAR DEFAULT 'active',
+                "familyNotificationsQueued" INTEGER DEFAULT 0,
+                "resolvedAt" TIMESTAMP,
+                "created_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                "updated_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_emergency_user ON "Emergency" ("userId", "created_at" DESC);
+
             -- Report Table
             CREATE TABLE IF NOT EXISTS "Report" (
                 "id" SERIAL PRIMARY KEY,

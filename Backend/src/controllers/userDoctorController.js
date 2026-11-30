@@ -42,7 +42,10 @@ export const getMyDoctor = async (req, res) => {
 export const getAllDoctors = async (req, res) => {
   try {
     const { q, query: term, specialty, hospital, lat, lon, latitude, longitude, radius, nearby } = req.query;
-    const search = (q || term || '').trim();
+    // Strip common honorific prefixes (Dr., Mr., Ms.) from search so that
+    // "Dr. Kanhaiya Lal" finds "Kanhaiya Lal" stored in the DB and vice versa.
+    const rawSearch = (q || term || '').trim();
+    const search = rawSearch.replace(/^(dr|mr|ms|mrs|prof)\.?\s+/i, '').trim();
     const userLat = parseFloat(lat ?? latitude);
     const userLon = parseFloat(lon ?? longitude);
     const hasLocation = Number.isFinite(userLat) && Number.isFinite(userLon);
@@ -50,23 +53,8 @@ export const getAllDoctors = async (req, res) => {
 
     let sql = `
       SELECT d.id, d.name, d.email, d.number, d.age, d.gender, d.hospital, d.speciality, d.created_at,
-             d.latitude, d.longitude, d.address, d.experience, d.rating,
-             COALESCE(
-               json_agg(
-                 json_build_object(
-                   'id', s.id,
-                   '_id', s.id,
-                   'bookingDate', TO_CHAR(s."bookingDate", 'YYYY-MM-DD'),
-                   'date', TO_CHAR(s."bookingDate", 'YYYY-MM-DD'),
-                   'slotTime', TO_CHAR(s."slotTime", 'HH24:MI'),
-                   'time', TO_CHAR(s."slotTime", 'HH24:MI'),
-                   'status', s.status
-                 ) ORDER BY s."bookingDate" ASC, s."slotTime" ASC
-               ) FILTER (WHERE s.id IS NOT NULL AND s.status = 'available' AND (s."bookingDate" > CURRENT_DATE OR (s."bookingDate" = CURRENT_DATE AND s."slotTime" >= CURRENT_TIME))),
-               '[]'
-             ) AS "availableSlots"
+             d.latitude, d.longitude, d.address, d.experience, d.rating
       FROM "Doctor" d
-      LEFT JOIN "Slot" s ON d.id = s."doctorId"
       WHERE 1=1
     `;
     const params = [];
@@ -87,9 +75,49 @@ export const getAllDoctors = async (req, res) => {
       sql += ` AND d.hospital ILIKE $${params.length}`;
     }
 
-    sql += ` GROUP BY d.id ORDER BY d.name ASC`;
+    sql += ` ORDER BY d.name ASC`;
 
     const { rows: doctors } = await pool.query(sql, params);
+
+    // Fetch upcoming available slots separately so legacy slot formatting never breaks doctor listing
+    const slotsByDoctor = new Map();
+    if (doctors.length > 0) {
+      try {
+        const doctorIds = doctors.map(d => d.id);
+        const { rows: slotRows } = await pool.query(
+          `SELECT id, "doctorId",
+                  TO_CHAR("bookingDate"::date, 'YYYY-MM-DD') AS "bookingDate",
+                  LEFT("slotTime"::text, 5) AS "slotTime",
+                  status
+           FROM "Slot"
+           WHERE "doctorId" = ANY($1)
+             AND status = 'available'
+             AND "bookingDate"::date >= CURRENT_DATE
+           ORDER BY "bookingDate" ASC, "slotTime" ASC`,
+          [doctorIds]
+        );
+        const now = new Date();
+        const todayStr = now.toISOString().slice(0, 10);
+        const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+        for (const s of slotRows) {
+          if (s.bookingDate === todayStr && s.slotTime && s.slotTime < nowHHMM) continue;
+          const list = slotsByDoctor.get(s.doctorId) || [];
+          list.push({
+            id: s.id,
+            _id: s.id,
+            bookingDate: s.bookingDate,
+            date: s.bookingDate,
+            slotTime: s.slotTime,
+            time: s.slotTime,
+            status: s.status,
+          });
+          slotsByDoctor.set(s.doctorId, list);
+        }
+      } catch (slotErr) {
+        console.warn('getAllDoctors slots subquery warning:', slotErr.message);
+      }
+    }
 
     // Calculate distance and sort if user coordinates are provided
     const haversineKm = (lat1, lon1, lat2, lon2) => {
@@ -112,6 +140,7 @@ export const getAllDoctors = async (req, res) => {
       }
       return {
         ...doc,
+        availableSlots: slotsByDoctor.get(doc.id) || [],
         distance,
       };
     });
@@ -138,9 +167,12 @@ export const getAllDoctors = async (req, res) => {
 export const getDoctorByName = async (req, res) => {
   const { name } = req.params;
 
-  if (!name || name.trim().length < 2) {
-    return res.status(400).json({ success: false, message: 'Name must be at least 2 characters' });
+  if (!name || name.trim().length < 1) {
+    return res.status(400).json({ success: false, message: 'Search term is required' });
   }
+
+  // Strip honorific prefixes so "Dr. Kanhaiya Lal" finds "Kanhaiya Lal" in DB
+  const cleanName = name.trim().replace(/^(dr|mr|ms|mrs|prof)\.?\s+/i, '').trim() || name.trim();
 
   try {
     const { rows: doctors } = await pool.query(
@@ -148,7 +180,7 @@ export const getDoctorByName = async (req, res) => {
        FROM "Doctor"
        WHERE name ILIKE $1 OR hospital ILIKE $1 OR speciality ILIKE $1 OR COALESCE(address, '') ILIKE $1
        ORDER BY name ASC`,
-      [`%${name.trim()}%`]
+      [`%${cleanName}%`]
     );
 
     res.status(200).json({ success: true, count: doctors.length, data: doctors });

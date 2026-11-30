@@ -7,9 +7,11 @@ import {
     TouchableOpacity,
     TextInput,
     ActivityIndicator,
+    Alert,
+    Platform,
     SafeAreaView,
     ScrollView,
-    Alert,
+    StatusBar,
 } from 'react-native';
 import { Ionicons, FontAwesome5, Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -186,7 +188,8 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         paddingHorizontal: 20,
-        paddingVertical: 15,
+        paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 12 : Platform.OS === 'ios' ? 52 : 20,
+        paddingBottom: 15,
         backgroundColor: '#fff',
         borderBottomWidth: 1,
         borderBottomColor: '#E2E8F0'
